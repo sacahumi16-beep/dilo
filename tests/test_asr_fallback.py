@@ -38,12 +38,16 @@ def main():
     check("el plazo crece con la duracion del audio",
           [p for _, p in plazos] == sorted(p for _, p in plazos),
           ", ".join(f"{a:.0f}s->{p:.1f}s" for a, p in plazos))
-    check("un clip corto no espera 30 s", OpenRouterSTT.plazo(1.5) <= 4.0,
+    check("un clip corto no espera 30 s", OpenRouterSTT.plazo(1.5) <= 6.0,
           f"{OpenRouterSTT.plazo(1.5):.1f} s (antes eran 30)")
     check("un dictado largo tiene margen suficiente",
           OpenRouterSTT.plazo(120.0) >= 8.0, f"{OpenRouterSTT.plazo(120.0):.1f} s")
+    # El techo se subio de 9 a 12 s a proposito: con 9 s, cuando la red iba
+    # lenta el principal agotaba el plazo Y el respaldo tambien iba lento
+    # (comparte red), y el total salia PEOR que esperar. Medido: 17 s para un
+    # dictado de 2,5 s.
     check("el plazo esta acotado por arriba",
-          OpenRouterSTT.plazo(10_000) <= 9.0, "nunca mas de 9 s")
+          OpenRouterSTT.plazo(10_000) <= 12.0, "nunca mas de 12 s")
 
     # 2. Un plazo imposible dispara el fallback, y el fallback tiene plazo propio
     a = OpenRouterSTT(

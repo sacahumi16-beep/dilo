@@ -36,6 +36,13 @@ PLANTILLA = '''\
 #
 # `app` limita el término a una aplicación concreta (opcional):
 #
+# `nota` desambigua cuando la forma mal oida tambien es una palabra real:
+#
+#   [[termino]]
+#   escribe = "bro"
+#   suena   = ["Bruno", "Buro"]
+#   nota    = "es una muletilla; si lleva articulo o apellido es un nombre real"
+#
 #   [[termino]]
 #   escribe = "PostgreSQL"
 #   suena   = ["postgres ese cu ele", "post gres"]
@@ -69,6 +76,10 @@ class Termino:
     escribe: str
     suena: list[str]
     app: str = ""
+    # Aclaracion para desambiguar. Hace falta cuando la forma mal oida es
+    # tambien una palabra legitima: "Bruno" es un nombre real, asi que sin una
+    # nota el corrector o no arregla nunca "bro", o destroza a los Brunos.
+    nota: str = ""
 
 
 @dataclass
@@ -109,7 +120,8 @@ def cargar() -> tuple[list[Termino], list[Snippet], str]:
         if not escribe:
             continue
         suena = [str(s).strip() for s in t.get("suena", []) if str(s).strip()]
-        terminos.append(Termino(escribe, suena, str(t.get("app", "")).strip()))
+        terminos.append(Termino(escribe, suena, str(t.get("app", "")).strip(),
+                                str(t.get("nota", "")).strip()))
 
     snippets = []
     for s in datos.get("snippet", []):
@@ -138,7 +150,11 @@ def sincronizar(store, terminos: list[Termino], snippets: list[Snippet]) -> None
            VALUES (?,?,?,0,1,'manual',?)
            ON CONFLICT(termino) DO UPDATE SET
              alias = excluded.alias, ambito = excluded.ambito, activo = 1""",
-        [(t.escribe, "\n".join(t.suena), t.app, ahora) for t in terminos],
+        # La nota viaja como una línea más de `alias`, con prefijo. Evita una
+        # migración de esquema para un campo de texto opcional, y `para_prompt`
+        # la separa al leer.
+        [(t.escribe, "\n".join(t.suena + ([f"NOTA:{t.nota}"] if t.nota else [])),
+          t.app, ahora) for t in terminos],
     )
     conn.execute("DELETE FROM snippets")
     conn.executemany(
@@ -166,8 +182,12 @@ def para_prompt(store, app: str, transcript: str, maximo: int = 40) -> list[str]
     relevantes: list[str] = []
     resto: list[str] = []
     for termino, alias in todos:
-        aparece = termino.lower() in bajo or any(a.lower() in bajo for a in alias)
-        entrada = f"{termino} (se oye como: {', '.join(alias)})" if alias else termino
+        notas = [a[5:] for a in alias if a.startswith("NOTA:")]
+        formas = [a for a in alias if not a.startswith("NOTA:")]
+        aparece = termino.lower() in bajo or any(a.lower() in bajo for a in formas)
+        entrada = f"{termino} (se oye como: {', '.join(formas)})" if formas else termino
+        if notas:
+            entrada += f" — {notas[0]}"
         (relevantes if aparece else resto).append(entrada)
 
     return (relevantes + resto)[:maximo]

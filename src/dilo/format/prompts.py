@@ -105,9 +105,13 @@ def build_user_message(
         context.append(f"Cómo escribe esta persona aquí: {style_card}")
     if dictionary:
         context.append(
-            "Términos propios del usuario. Si alguno aparece en la "
-            "transcripción escrito de otra forma, corrígelo a la ortografía "
-            "exacta de esta lista. No los metas si no se dijeron:\n  - "
+            "Términos propios del usuario, con las formas en que el "
+            "reconocedor de voz suele equivocarse al escribirlos.\n"
+            "Cuando veas una de esas formas equivocadas, sustitúyela por el "
+            "término correcto AUNQUE la forma equivocada parezca una palabra "
+            "válida o un nombre propio: es casi seguro un error del "
+            "reconocedor, porque esta persona usa estos términos a diario.\n"
+            "No metas ninguno si no se dijo:\n  - "
             + "\n  - ".join(dictionary)
         )
     if snippets:

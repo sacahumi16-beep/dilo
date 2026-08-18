@@ -80,12 +80,20 @@ class OpenRouterSTT:
         """Cuánto esperar antes de rendirse, según lo que dure el audio.
 
         Un plazo fijo es el error de fondo: 30 s son 25 veces lo que tarda un
-        clip de segundo y medio, y solo 6 veces lo que tarda uno de 26 s. Medido
-        en producción: un dictado de 5 palabras se quedó 30 s colgado en un
-        socket muerto y luego el respaldo contestó en 1,3 s. Treinta de esos
-        treinta y dos segundos fueron espera pura.
+        clip de segundo y medio, y solo 6 veces lo que tarda uno de 26 s.
+
+        Pero el primer intento se pasó de agresivo y salió el tiro por la
+        culata. Medido en producción con 3,5-9 s: cuando la red va lenta, el
+        modelo principal agota el plazo Y EL RESPALDO TAMBIÉN VA LENTO, porque
+        comparte la misma red. Un dictado de 2,5 s acabó tardando 17 s
+        (plazo + respaldo lento) cuando esperar al principal habría costado
+        menos. Cortar pronto solo ayuda si el respaldo es rápido, y no lo es
+        cuando el problema es la red entera.
+
+        Estos números dejan margen para una red mala sin llegar a la espera
+        absurda de medio minuto.
         """
-        return min(9.0, max(3.5, 3.0 + 0.15 * audio_s))
+        return min(12.0, max(5.0, 4.0 + 0.2 * audio_s))
 
     def transcribe(self, samples: np.ndarray, sample_rate: int) -> Transcript:
         audio, ext, mime = encode(samples, sample_rate, self.codec)
