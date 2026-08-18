@@ -1,0 +1,141 @@
+# Copia este archivo a config.toml y ajusta lo que necesites.
+# La API key NO va aquí: va en .env como OPENROUTER_API_KEY=sk-or-...
+
+[openrouter]
+# Elegido con pruebas reales (ver docs/01-investigacion.md §4.2.3).
+# NO usar la familia Whisper: traduce en vez de transcribir cuando el idioma
+# no es obvio, que es justo el caso del spanglish.
+stt_model = "qwen/qwen3-asr-1.7b"
+# Si el modelo principal falla o da timeout, se reintenta con este.
+fallback_model = "openai/gpt-transcribe"
+# Vacío = detección automática de idioma. Déjalo vacío para que el spanglish
+# funcione bien; forzar "es" degrada las frases con términos en inglés.
+language = ""
+timeout_s = 30
+# "multipart" (más liviano, ~33% menos bytes) o "json" (base64)
+upload_mode = "multipart"
+
+[audio]
+# Vacío = micrófono por defecto de Windows. Usa `dilo --list-devices` para ver
+# los nombres. Se prefiere WASAPI sobre MME automáticamente: MME entrega audio
+# pero no abre el dispositivo de verdad (el LED del micrófono no cambia y
+# Windows no muestra el indicador de "micrófono en uso").
+device = ""
+# "on_demand": el micrófono se abre al presionar la tecla y se cierra unos
+#   segundos después. Es lo que esperas ver: LED e indicador de Windows.
+# "always_on": abierto siempre. Pre-roll perfecto, pero el LED queda encendido
+#   todo el tiempo.
+mode = "on_demand"
+# Tras un dictado el stream sigue abierto este tiempo, para que los dictados
+# seguidos no paguen la apertura otra vez.
+idle_close_s = 8.0
+sample_rate = 16000
+# Audio que se conserva ANTES de presionar la tecla, para no comerse la primera sílaba.
+preroll_ms = 300
+# Corte de seguridad: si grabas más de esto, se transcribe y para solo.
+max_seconds = 120
+# Tamaño del buffer circular en memoria (debe ser > max_seconds).
+ring_seconds = 150
+# "flac" pesa ~la mitad que wav y sube más rápido. "wav" si flac da problemas.
+codec = "flac"
+
+[hotkeys]
+# Mantener presionado = push-to-talk. Acepta una tecla o una combinación con "+".
+#
+# Nombres válidos: ctrl/lctrl/rctrl, alt/lalt/ralt, shift/lshift/rshift,
+# win/lwin/rwin, capslock, scrolllock, numlock, pause, apps, insert, f1..f24.
+#
+# "rctrl" (Ctrl derecho solo): ninguna app lo usa por sí solo, y al ser
+# modificador no hay que suprimirlo, así que funciona aunque otro programa
+# esté bloqueando el hook de teclado.
+#
+# NO uses "ctrl+alt": en teclado español AltGr genera Ctrl+Alt, así que el
+# dictado se dispararía cada vez que escribas @ o #. El programa lo rechaza.
+ptt = "rctrl"
+# El mismo atajo + esta tecla hace toggle de manos libres.
+handsfree_key = "space"
+# Pulsaciones más cortas que esto se ignoran (evita disparos accidentales).
+min_hold_ms = 120
+# Cómo se detecta el acorde:
+#   "auto"    -> polling detecta + hook suprime el Espacio. Recomendado.
+#   "hook"    -> solo SetWindowsHookEx. Falla si otro programa (driver de
+#                teclado, macros, PowerToys, overlay de juego) instaló un hook
+#                después que el nuestro y se traga el acorde.
+#   "polling" -> solo GetAsyncKeyState. A prueba de otros hooks, pero no puede
+#                suprimir: Ctrl+Win+Space escribirá un espacio en la app.
+backend = "auto"
+poll_ms = 12
+
+[output]
+# "clipboard" = portapapeles + Ctrl+V (rápido y confiable).
+# "sendinput" = teclea carácter por carácter (para campos que bloquean pegado).
+method = "clipboard"
+restore_clipboard_ms = 300
+trailing_space = true
+# Procesos que usan Ctrl+Shift+V en vez de Ctrl+V.
+shift_paste_processes = [
+    "WindowsTerminal.exe",
+    "wt.exe",
+    "conhost.exe",
+    "powershell.exe",
+    "cmd.exe",
+    "mintty.exe",
+    "alacritty.exe",
+]
+
+[format]
+# La etapa 2: quita muletillas, resuelve autocorrecciones habladas, pone
+# puntuación y adapta el tono a la app donde escribes. Es lo que separa a
+# Wispr Flow de un simple wrapper de Whisper.
+# Si falla o tarda, se inyecta el transcript crudo: nunca se pierde lo dictado.
+enabled = true
+model = "openai/gpt-oss-120b"
+# Proveedor preferido dentro de OpenRouter. Groq y Cerebras son los más
+# rápidos; vacío deja que OpenRouter elija.
+provider = "Groq"
+timeout_s = 12.0
+max_tokens = 1200
+temperature = 0.1
+# Command Mode: decir «hazlo más corto» justo después de dictar reescribe el
+# bloque anterior en vez de escribir esa frase. La reescritura se pide ANTES de
+# borrar nada, así que si falla no se toca el texto que ya está en pantalla.
+# Desactívalo si dictas a menudo frases que empiezan por un imperativo.
+command_mode = true
+
+[vad]
+# Segmentación del modo manos libres: cada frase se envía al detectar este
+# silencio, en vez de esperar a que apagues.
+frame_ms = 20
+# 900 ms y no menos: las pausas entre palabras en habla fluida llegan a 300 ms,
+# y cortar antes partiría la frase por la mitad.
+silence_ms = 900
+# Relleno alrededor de cada segmento. lead recupera el ataque de la primera
+# sílaba; tail deja dentro la -s final y la respiración.
+# lead + tail DEBE ser menor que silence_ms, o dos segmentos se solaparían y
+# se duplicarían palabras. El programa lo rechaza si no se cumple.
+lead_ms = 250
+tail_ms = 300
+# Corte de seguridad si alguien lee en voz alta y no calla nunca. El segmento
+# sale marcado como "la frase continúa" para que el pulido no lo cierre.
+max_segment_s = 25.0
+
+[store]
+# Historial de dictados, diccionario y aprendizaje en dilo.db (SQLite).
+# NUNCA se guarda audio: solo texto.
+enabled = true
+# Cuántos términos del diccionario caben en el prompt del pulido. Meter
+# cientos diluye el sesgo y cuesta tokens sin mejorar nada.
+max_terminos_prompt = 40
+
+[media]
+# Pausa Spotify, YouTube, VLC y demás mientras dictas, y los reanuda al
+# terminar. Solo reanuda lo que él mismo pausó: si ya lo tenías en pausa, se
+# queda en pausa. El audio sin sesión de medios (juegos) no es controlable.
+pause_playback = true
+
+[ui]
+# Orbe flotante que muestra el estado: naranja grabando (reacciona a tu voz),
+# azul transcribiendo, verde listo, rojo error.
+orb = true
+beep = true
+verbose = true

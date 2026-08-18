@@ -1,0 +1,28 @@
+[project]
+name = "dilo"
+version = "0.1.0"
+description = "Dictado por voz para Windows con ASR y pulido LLM vía OpenRouter"
+requires-python = ">=3.12"
+dependencies = [
+    "sounddevice>=0.5",
+    "numpy>=2.1",
+    "httpx[http2]>=0.28",
+    "soundfile>=0.13",
+    # Pausar Spotify/YouTube/VLC mientras dictas. Son los proyectos WinRT
+    # oficiales de Microsoft; `winsdk` (el paquete viejo) no compila en 3.14.
+    "winrt-runtime>=3.2",
+    "winrt-Windows.Media.Control>=3.2",
+    "winrt-Windows.Foundation>=3.2",
+    "winrt-Windows.Foundation.Collections>=3.2",
+    "winrt-Windows.Storage.Streams>=3.2",
+]
+
+[project.scripts]
+dilo = "dilo.__main__:main"
+
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

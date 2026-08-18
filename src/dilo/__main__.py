@@ -1,0 +1,982 @@
+﻿"""Dilo — dictado por voz para Windows.
+
+Fase 1: hotkey -> grabar -> ASR -> inyectar. Sin etapa de pulido todavía.
+"""
+
+from __future__ import annotations
+
+import argparse
+import queue
+import sys
+import threading
+import time
+
+from .asr.openrouter_stt import OpenRouterSTT
+from .audio.capture import (
+    AudioCapture,
+    describe_device,
+    list_devices,
+    resolve_candidates,
+)
+from .audio.encode import has_speech, looks_hallucinated
+from .audio.vad import Segmenter
+from . import log, media
+from .config import Config, load_config, project_root
+from .context import window
+from .hotkeys import Event, HotkeyEvent, HotkeyListener, pretty
+from .format import commands
+from .format.pipeline import Formatter
+from .learn import corrections, dictionary, style
+from .output.inject import TextInjector
+from .output.overlay import Overlay
+from .output.tray import Tray
+from .store.db import Dictado, Store
+from . import winapi as w
+
+
+
+def _abrir(ruta) -> None:
+    """Abre un archivo o carpeta con la aplicación por defecto de Windows."""
+    import os
+    try:
+        os.startfile(str(ruta))
+    except Exception as exc:
+        log.write(f"no pude abrir {ruta}: {exc}")
+
+
+def _lanzar_bat(nombre: str) -> None:
+    import subprocess
+    try:
+        subprocess.Popen(["cmd.exe", "/c", "start", "", str(project_root() / nombre)],
+                         cwd=str(project_root()))
+    except Exception as exc:
+        log.write(f"no pude lanzar {nombre}: {exc}")
+
+
+def beep(kind: str, enabled: bool) -> None:
+    if not enabled:
+        return
+    import winsound
+
+    tones = {
+        "start": (880, 60),
+        "stop": (660, 50),
+        "done": (1320, 70),
+        "error": (300, 180),
+        "abort": (440, 90),
+    }
+    freq, dur = tones.get(kind, (800, 60))
+    try:
+        winsound.Beep(freq, dur)
+    except RuntimeError:
+        pass
+
+
+class Dilo:
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.events: queue.Queue[HotkeyEvent] = queue.Queue()
+
+        self._candidates = resolve_candidates(cfg.audio.device)
+        self.capture = AudioCapture(
+            sample_rate=cfg.audio.sample_rate,
+            ring_seconds=cfg.audio.ring_seconds,
+            device=self._candidates,
+            mode=cfg.audio.mode,
+            idle_close_s=cfg.audio.idle_close_s,
+        )
+        self.asr = OpenRouterSTT(
+            api_key=cfg.openrouter.api_key,
+            model=cfg.openrouter.stt_model,
+            language=cfg.openrouter.language,
+            timeout_s=cfg.openrouter.timeout_s,
+            upload_mode=cfg.openrouter.upload_mode,
+            codec=cfg.audio.codec,
+            fallback_model=cfg.openrouter.fallback_model,
+        )
+        self.formatter = (
+            Formatter(
+                api_key=cfg.openrouter.api_key,
+                model=cfg.format.model,
+                provider=cfg.format.provider,
+                timeout_s=cfg.format.timeout_s,
+                max_tokens=cfg.format.max_tokens,
+                temperature=cfg.format.temperature,
+            )
+            if cfg.format.enabled and cfg.openrouter.api_key
+            else None
+        )
+        self.injector = TextInjector(
+            method=cfg.output.method,
+            restore_clipboard_ms=cfg.output.restore_clipboard_ms,
+            shift_paste_processes=cfg.output.shift_paste_processes,
+        )
+        self.store = Store() if cfg.store.enabled else None
+        self.media = media.MediaController(enabled=cfg.media.pause_playback)
+        self.orb = Overlay(
+            enabled=cfg.ui.orb,
+            level_source=lambda: self.capture.level,
+        )
+        self.listener = HotkeyListener(
+            on_event=self.events.put,
+            ptt=cfg.hotkeys.ptt,
+            handsfree_key=cfg.hotkeys.handsfree_key,
+            backend=cfg.hotkeys.backend,
+            poll_ms=cfg.hotkeys.poll_ms,
+        )
+
+        self._t_start: float | None = None
+        self._handsfree = False
+        self._session_cost = 0.0
+        self._session_count = 0
+        self._guard: threading.Timer | None = None
+        # shutdown() puede entrar dos veces: por Ctrl+C y por el manejador de
+        # cierre de consola. Cerrar dos veces revienta.
+        self._shutdown_done = False
+        self._ctx = window.WindowContext()
+        self._segmenter: Segmenter | None = None
+        # Cola SIN tope a propósito. Con tope, un put() bloqueado congelaría el
+        # segmentador, su cursor dejaría de avanzar y el anillo daría la vuelta:
+        # el audio desaparecería sin un solo error. El total está acotado por
+        # la duración de la sesión, no por la cola.
+        self._segments: queue.Queue = queue.Queue()
+        self._segment_worker: threading.Thread | None = None
+        self._ultimo = commands.Ultimo()
+        self._salir = threading.Event()
+        self.tray = Tray(
+            titulo="Dilo · listo para dictar",
+            acciones={
+                "Ajustes": lambda: _lanzar_bat("Ajustes.bat"),
+                "Editar diccionario": lambda: _abrir(project_root() / "diccionario.toml"),
+                "Ver gasto": lambda: _lanzar_bat("Ver gasto.bat"),
+                "Ver registro": lambda: _abrir(project_root() / "dilo.log"),
+                "-": lambda: None,
+                "Abrir la carpeta de Dilo": lambda: _abrir(project_root()),
+            },
+            al_salir=self._salir.set,
+        ) if cfg.ui.tray else None
+
+    # --- ciclo de vida ------------------------------------------------------
+
+    def run(self) -> None:
+        try:
+            self.capture.start()   # en on_demand no abre nada todavía
+        except Exception as exc:
+            print(f"  No pude abrir el micrófono: {exc}")
+            print("  Prueba `--list-devices` y pon el nombre en audio.device.")
+            return
+        try:
+            self.listener.start()
+        except OSError as exc:
+            print(f"  El hook de teclado NO se pudo instalar: {exc}")
+            print("  Suele ser un antivirus bloqueando SetWindowsHookEx.")
+            print('  Prueba hotkeys.backend = "polling" en config.toml.')
+            self.capture.stop()
+            return
+        # Cerrar la ventana con la X mataba el proceso sin limpiar: la música
+        # se quedaba pausada. El registro no tenía ni una línea "fin".
+        w.on_console_close(self.shutdown)
+        if self.store is not None:
+            self.store.start()
+            if self.store.error:
+                print(f"  (historial desactivado: {self.store.error})")
+                self.store = None
+            else:
+                terminos, snips, err = dictionary.cargar()
+                if err:
+                    print(f"  (diccionario.toml tiene un error: {err})")
+                else:
+                    dictionary.sincronizar(self.store, terminos, snips)
+                    print(f"  Diccionario: {len(terminos)} términos, "
+                          f"{len(snips)} snippets")
+        self.media.start()
+        if self.tray is not None:
+            self.tray.start()
+            if self.tray.error:
+                print(f"  (bandeja no disponible: {self.tray.error})")
+                self.tray = None
+        self.orb.start()
+        if self.orb.error:
+            print(f"  (el orbe no se pudo crear: {self.orb.error})")
+            log.write(f"orbe FALLÓ: {self.orb.error}")
+        log.write(f"modelo={self.cfg.openrouter.stt_model} "
+                  f"atajo={self.cfg.hotkeys.ptt} "
+                  f"backends={self.listener.active_backends} "
+                  f"micrófono={describe_device(self.capture.device)}")
+        self._watch_raw_keys()
+        self._heartbeat()
+        self._vigilar_archivos()
+        self._segment_worker = threading.Thread(
+            target=self._worker_segmentos, name="dilo-segmentos", daemon=True)
+        self._segment_worker.start()
+        threading.Thread(target=self.asr.warm, daemon=True).start()
+        if self.formatter is not None:
+            threading.Thread(target=self.formatter.warm, daemon=True).start()
+
+        chord = pretty(self.cfg.hotkeys.ptt)
+        hf = pretty(self.cfg.hotkeys.handsfree_key)
+        print(f"  Dilo listo. Modelo: {self.cfg.openrouter.stt_model}")
+        print(f"  Pulido: {self.cfg.format.model if self.formatter else 'desactivado'}")
+        print(f"  Micrófono: {describe_device(self.capture.device)}")
+        print(f"  Modo de micrófono: {self.cfg.audio.mode} "
+              f"({len(self._candidates)} candidatos)")
+        print(f"  Detección de teclas: {self.listener.active_backends}")
+        if self.listener.hook_error is not None:
+            print(f"  (el hook falló: {self.listener.hook_error} — "
+                  f"sigo con polling, pero {chord}+{hf} escribirá un espacio)")
+        print(f"\n  Mantener {chord}   -> dictar (push-to-talk)")
+        print(f"  {chord}+{hf}        -> manos libres (toggle)")
+        print("  Esc mientras graba    -> cancelar")
+        print("  Ctrl+C aquí           -> salir\n")
+
+        if self.tray is not None:
+            print("  Icono en la bandeja: clic derecho para el menú y para salir.")
+
+        try:
+            while not self._salir.is_set():
+                try:
+                    ev = self.events.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                try:
+                    self._dispatch(ev)
+                except Exception as exc:
+                    # Un evento malo no puede tumbar la app. Antes, cualquier
+                    # excepción aquí salía del bucle y Dilo moría en silencio:
+                    # el síntoma era "funcionó un rato y después nada".
+                    import traceback
+                    print(f"  ✕ error procesando {ev.kind.name}: "
+                          f"{type(exc).__name__}: {exc}")
+                    traceback.print_exc()
+                    log.write(f"ERROR en {ev.kind.name}: {traceback.format_exc()}")
+                    self._recover()
+        except KeyboardInterrupt:
+            print("\n  Saliendo...")
+        finally:
+            self.shutdown()
+
+    def _watch_raw_keys(self) -> None:
+        """Anota en el log la primera vez que cada tecla del atajo llega al SO.
+
+        Hace al registro capaz de diagnosticarse solo: si el log queda sin
+        dictados Y sin estas líneas, la tecla nunca llegó a Windows y no hay
+        software que pueda detectarla. Si aparecen estas líneas pero no hay
+        dictados, el fallo es de la lógica del atajo y es mío.
+        """
+        from .hotkeys import _KEY_VKS, _PRETTY
+
+        parts = [k.strip().lower() for k in self.cfg.hotkeys.ptt.split("+")]
+        seen: set[str] = set()
+
+        def watch():
+            while True:
+                for name in parts:
+                    if name not in seen and any(
+                        w.is_key_down(vk) for vk in _KEY_VKS[name]
+                    ):
+                        seen.add(name)
+                        log.write(f"tecla {_PRETTY.get(name, name)} vista por el "
+                                  f"sistema (GetAsyncKeyState)")
+                if len(seen) == len(parts):
+                    return
+                time.sleep(0.02)
+
+        threading.Thread(target=watch, name="dilo-rawkeys", daemon=True).start()
+
+    def _tray_state(self, estado: str) -> None:
+        """El icono de la bandeja refleja el mismo estado que el orbe.
+
+        Importa cuando Dilo corre sin consola: es la única señal de que está
+        vivo y de en qué anda.
+        """
+        if self.tray is not None:
+            self.tray.set_state(estado)
+
+    def _ejecutar_orden(self, instruccion: str, ctx) -> None:
+        """Reescribe el último bloque en vez de escribir la orden.
+
+        La reescritura se pide ANTES de borrar nada. Si falla, no se toca el
+        texto que ya está en pantalla: la orden simplemente no surte efecto,
+        que es infinitamente mejor que dejar a alguien sin su párrafo.
+        """
+        viejo = self._ultimo.texto
+        print(f'  ⟳ orden: "{instruccion}"')
+        with log.Timer("reescribir"):
+            nuevo = commands.reescribir(self.formatter, viejo, instruccion)
+
+        if not nuevo:
+            self.orb.set_state("error", hold_s=1.5)
+            beep("error", self.cfg.ui.beep)
+            print("  ✕ no pude reescribir; dejo el texto como estaba")
+            log.write("orden descartada: sin reemplazo válido, no se borró nada")
+            return
+
+        # A partir de aquí ya hay reemplazo en la mano: ahora sí se puede borrar.
+        cola = " " if self.cfg.output.trailing_space else ""
+        self.injector.reemplazar(len(viejo) + len(cola), nuevo + cola)
+        self._ultimo.guardar(nuevo, ctx.process)
+        self.orb.set_state("done", hold_s=0.8)
+        self._tray_state("idle")
+        beep("done", self.cfg.ui.beep)
+        print(f'  ✓ "{nuevo}"')
+        log.write(f'reescrito en {ctx.app or "?"}: "{nuevo[:80]}"')
+
+    def _aprender(self, crudo: str, final: str, app: str) -> None:
+        """Mina el diff crudo/pulido y regenera la ficha de estilo si toca.
+
+        Todo esto va en un hilo aparte: el texto ya está inyectado y la persona
+        ya siguió con lo suyo. Aprender no puede costarle latencia a nadie.
+        """
+        def trabajar():
+            try:
+                for oido, correcto in corrections.extraer(crudo, final):
+                    self.store.anotar_correccion(oido, correcto, app)
+                promovidas = corrections.promover(self.store)
+                for oido, correcto in promovidas:
+                    log.write(f"aprendido: «{oido}» → «{correcto}»")
+                    if self.cfg.ui.verbose:
+                        print(f"  ↑ aprendí: «{oido}» → «{correcto}»")
+                if style.toca_regenerar(self.store, app):
+                    style.generar(self.store, self.formatter, app)
+            except Exception as exc:
+                log.write(f"aprendizaje: {type(exc).__name__}: {exc}")
+
+        threading.Thread(target=trabajar, name="dilo-aprender",
+                         daemon=True).start()
+
+    def _vigilar_archivos(self, cada_s: float = 2.0) -> None:
+        """Recarga el diccionario cuando cambia en disco.
+
+        Así la ventana de ajustes —que corre en OTRO proceso— puede modificar
+        cosas sin reiniciar el dictado, y sin abrir ningún socket entre los dos.
+        Un puerto en escucha dispararía el aviso del cortafuegos de Windows en
+        el primer arranque, que en un producto es una pésima primera impresión.
+        """
+        ruta = dictionary.ruta()
+
+        def vigilar():
+            anterior = ruta.stat().st_mtime if ruta.exists() else 0.0
+            while not self._shutdown_done:
+                time.sleep(cada_s)
+                try:
+                    actual = ruta.stat().st_mtime if ruta.exists() else 0.0
+                    if actual == anterior:
+                        continue
+                    anterior = actual
+                    terminos, snips, err = dictionary.cargar()
+                    if err:
+                        log.write(f"diccionario recargado con error: {err}")
+                        continue
+                    dictionary.sincronizar(self.store, terminos, snips)
+                    log.write(f"diccionario recargado en caliente: "
+                              f"{len(terminos)} términos, {len(snips)} snippets")
+                    if self.cfg.ui.verbose:
+                        print(f"  ↻ diccionario recargado: {len(terminos)} "
+                              f"términos, {len(snips)} snippets")
+                except Exception as exc:
+                    log.write(f"vigilancia de archivos: {exc}")
+
+        if self.store is not None:
+            threading.Thread(target=vigilar, name="dilo-vigilar",
+                             daemon=True).start()
+
+    def _heartbeat(self, cada_s: float = 60.0) -> None:
+        """Deja constancia periódica de que el proceso sigue vivo y vigilando.
+
+        Un registro en silencio era ambiguo: no distinguía "estuviste seis
+        minutos sin dictar" de "la app se murió". Con el latido, la ausencia de
+        líneas pasa a significar algo concreto.
+
+        Además detecta si el bucle de polling se está quedando corto: debería
+        dar unas 5.000 vueltas por minuto a 12 ms. Muchas menos significa que
+        el proceso está siendo frenado, y ahí sí se perderían pulsaciones.
+        """
+        esperadas = cada_s / (self.cfg.hotkeys.poll_ms / 1000.0)
+
+        def latir():
+            previo = self.listener.polls
+            while not self._shutdown_done:
+                time.sleep(cada_s)
+                if self._shutdown_done:
+                    return
+                ahora = self.listener.polls
+                vueltas = ahora - previo
+                previo = ahora
+                salud = vueltas / esperadas if esperadas else 1.0
+                aviso = "  ATENCIÓN: el polling va lento" if salud < 0.5 else ""
+                log.write(
+                    f"latido · vivo · {vueltas} sondeos ({salud*100:.0f}% de lo "
+                    f"esperado) · {self.listener.chords} acordes · "
+                    f"{self._session_count} dictados{aviso}"
+                )
+
+        threading.Thread(target=latir, name="dilo-latido", daemon=True).start()
+
+    def _recover(self) -> None:
+        """Vuelve a un estado limpio tras un error, sin reiniciar la app."""
+        if self._guard is not None:
+            self._guard.cancel()
+        self._t_start = None
+        # vaciar=True: un error en un evento ajeno (el orbe, media, un _begin
+        # que falla) NO puede tirar frases que el usuario ya dijo.
+        if self._segmenter is not None:
+            self._parar_manos_libres(vaciar=True)
+        self._handsfree = False
+        self.listener.recording = False
+        try:
+            self.capture.close()
+        except Exception:
+            pass
+        self.media.resume()
+        self.orb.set_state("error", hold_s=1.5)
+
+    def shutdown(self) -> None:
+        if self._shutdown_done:
+            return
+        self._shutdown_done = True
+        if self._guard is not None:
+            self._guard.cancel()
+        # Igual que en _recover: al cerrar se emite lo que quedara grabado, y
+        # se espera a que la cola se vacíe antes de apagar nada.
+        if self._segmenter is not None:
+            self._parar_manos_libres(vaciar=True)
+        fin = time.perf_counter() + 20.0
+        while not self._segments.empty() and time.perf_counter() < fin:
+            time.sleep(0.1)
+        self._segments.put(None)
+        # Reanudar antes de cerrar: si el usuario mata la app a mitad de un
+        # dictado, no puede quedarse la música pausada para siempre.
+        self.media.resume()
+        time.sleep(0.15)
+        self.media.stop()
+        if self.tray is not None:
+            self.tray.stop()
+        self.orb.stop()
+        self.listener.stop()
+        self.capture.stop()
+        self.asr.close()
+        if self.formatter is not None:
+            self.formatter.close()
+        if self.store is not None:
+            self.store.stop()
+        if self._session_count:
+            print(
+                f"  {self._session_count} dictados · "
+                f"costo de la sesión ${self._session_cost:.4f}"
+            )
+        log.write(f"fin · {self._session_count} dictados · "
+                  f"${self._session_cost:.4f}")
+        if self._session_count == 0:
+            log.write("DIAGNÓSTICO: no hubo ningún dictado en esta sesión. "
+                      "Si tampoco aparece arriba una línea 'tecla ... vista por "
+                      "el sistema', la tecla del atajo nunca llegó a Windows "
+                      "(driver del teclado reasignándola). Si sí aparece pero "
+                      "no hubo dictados, el fallo está en la lógica del atajo.")
+        log.close()
+
+    # --- máquina de estados -------------------------------------------------
+
+    def _dispatch(self, ev: HotkeyEvent) -> None:
+        if ev.kind is Event.PTT_DOWN:
+            if not self._handsfree:
+                self._begin()
+        elif ev.kind is Event.PTT_UP:
+            if self._handsfree:
+                return
+            if ev.held_s * 1000 < self.cfg.hotkeys.min_hold_ms:
+                self._cancel(quiet=True)
+                return
+            self._finish()
+        elif ev.kind is Event.TOGGLE_HANDSFREE:
+            if self._handsfree:
+                self._parar_manos_libres()
+            else:
+                self._arrancar_manos_libres()
+        elif ev.kind is Event.ABORT:
+            if self._handsfree:
+                # Cancelación explícita del usuario: aquí SÍ se descarta.
+                self._parar_manos_libres(vaciar=False)
+            self._cancel()
+
+    # --- manos libres -------------------------------------------------------
+
+    def _arrancar_manos_libres(self) -> None:
+        if self._segmenter is not None:
+            return
+        # PTT_DOWN ya pasó por _begin y dejó _t_start puesto y el guardia
+        # armado. Hay que deshacer las dos cosas: si no, al apagar manos libres
+        # _finish transcribiría TODA la sesión otra vez y la inyectaría
+        # duplicada encima de los segmentos ya pegados.
+        if self._guard is not None:
+            self._guard.cancel()
+            self._guard = None
+        self._t_start = None
+        self._handsfree = True
+
+        try:
+            self.capture.ensure_open()
+        except Exception as exc:
+            print(f"  ✕ no pude abrir el micrófono: {exc}")
+            self._handsfree = False
+            return
+
+        self.media.pause()
+        self.listener.recording = True
+        self._ctx = window.current()
+        self.orb.set_state("recording")
+        self._tray_state("recording")
+
+        self._segmenter = Segmenter(
+            self.capture,
+            on_segment=self._segments.put,
+            frame_ms=self.cfg.vad.frame_ms,
+            silence_ms=self.cfg.vad.silence_ms,
+            lead_ms=self.cfg.vad.lead_ms,
+            tail_ms=self.cfg.vad.tail_ms,
+            max_segment_s=self.cfg.vad.max_segment_s,
+        )
+        self._segmenter.start()
+        log.write("manos libres: encendido")
+        print(f"  ●● manos libres ACTIVO → {self._ctx.app or '?'}"
+              f"   (vuelve a pulsar el atajo + Espacio para parar)")
+
+    def _parar_manos_libres(self, vaciar: bool = True) -> None:
+        self._handsfree = False
+        seg, self._segmenter = self._segmenter, None
+        if seg is not None:
+            # vaciar=True emite lo que quedara grabado. Descartarlo por un
+            # error ajeno sería perder texto que el usuario ya dijo.
+            seg.stop(vaciar=vaciar)
+        self.listener.recording = False
+        self.capture.release()
+        self.media.resume()
+        self.orb.set_state("idle")
+        log.write(f"manos libres: apagado ({'vaciando' if vaciar else 'descartando'})")
+        if self.cfg.ui.verbose:
+            print("  ●● manos libres apagado")
+
+    def _worker_segmentos(self) -> None:
+        """Un solo hilo, en serie: así el orden de inyección queda garantizado
+        por construcción y no por un buffer de reordenamiento."""
+        while True:
+            seg = self._segments.get()
+            if seg is None:
+                return
+            try:
+                self._transcribir_e_inyectar(
+                    seg.muestras, self._ctx, continua=seg.forzado
+                )
+            except Exception as exc:
+                import traceback
+                log.write(f"segmento {seg.indice} falló: {traceback.format_exc()}")
+                print(f"  ✕ error en un segmento: {type(exc).__name__}: {exc}")
+
+    def _begin(self) -> None:
+        # Lo primero de todo: cuanto antes calle la música, menos entra al
+        # micrófono. No bloquea, así que grabar arranca igual de rápido.
+        self.media.pause()
+        try:
+            opened_ms = self.capture.ensure_open()
+        except Exception as exc:
+            print(f"  ✕ no pude abrir el micrófono: {exc}")
+            log.write(f"abrir micrófono FALLÓ: {exc}")
+            self.media.resume()
+            self.orb.set_state("error", hold_s=2.0)
+            self._tray_state("error")
+            return
+        log.write(f"grabando · micrófono {'reutilizado' if not opened_ms else f'abierto en {opened_ms:.0f} ms'}")
+        self._t_start = self.capture.now()
+        self.listener.recording = True
+        self._ctx = window.current()
+        self.orb.set_state("recording")
+        self._tray_state("recording")
+        beep("start", self.cfg.ui.beep)
+        if self.cfg.ui.verbose:
+            where = self._ctx.app or "?"
+            mode = "manos libres" if self._handsfree else "push-to-talk"
+            extra = f" · micrófono abierto en {opened_ms:.0f} ms" if opened_ms else ""
+            print(f"  ● grabando ({mode}) → {where}{extra}")
+
+        # Corte de seguridad: si nos pasamos del máximo, cerramos solos.
+        if self._guard is not None:
+            self._guard.cancel()
+        self._guard = threading.Timer(
+            self.cfg.audio.max_seconds, lambda: self.events.put(HotkeyEvent(Event.PTT_UP, held_s=999))
+        )
+        self._guard.daemon = True
+        self._guard.start()
+
+    def _cancel(self, quiet: bool = False) -> None:
+        if self._guard is not None:
+            self._guard.cancel()
+        self.capture.release()
+        self.media.resume()
+        self._t_start = None
+        self.listener.recording = False
+        self.orb.set_state("idle")
+        if not quiet:
+            beep("abort", self.cfg.ui.beep)
+            if self.cfg.ui.verbose:
+                print("  ✕ cancelado")
+
+    def _finish(self) -> None:
+        if self._guard is not None:
+            self._guard.cancel()
+        if self._t_start is None:
+            return
+        t_start, self._t_start = self._t_start, None
+        self.listener.recording = False
+        self.orb.set_state("processing")
+        self._tray_state("processing")
+        beep("stop", self.cfg.ui.beep)
+
+        samples = self.capture.read_since(t_start, self.cfg.audio.preroll_ms)
+        self.capture.release()
+        threading.Thread(
+            target=self._process, args=(samples,), daemon=True
+        ).start()
+
+    # --- trabajo pesado (fuera del hilo de eventos) -------------------------
+
+    def _process(self, samples) -> None:
+        # try/finally y no un resume por cada camino de salida: este método
+        # tiene cinco returns distintos, y si uno se olvidara la música se
+        # quedaría pausada para siempre.
+        try:
+            self._process_inner(samples)
+        finally:
+            self.media.resume()
+
+    def _process_inner(self, samples) -> None:
+        self._transcribir_e_inyectar(samples, self._ctx)
+
+    def _transcribir_e_inyectar(self, samples, ctx, continua: bool = False) -> None:
+        """Camino único de audio a texto, compartido por push-to-talk y por
+        cada segmento de manos libres.
+
+        `continua=True` avisa de que el segmento se cortó por tiempo y la frase
+        sigue: no hay que cerrarla con punto.
+        """
+        sr = self.cfg.audio.sample_rate
+        seconds = len(samples) / sr
+        if seconds < 0.35:
+            self.orb.set_state("idle")
+            if self.cfg.ui.verbose:
+                print("  … demasiado corto, ignorado")
+            return
+
+        speech, detail = has_speech(samples)
+        if not speech:
+            self.orb.set_state("idle")
+            log.write(f"descartado sin voz: {detail}")
+            if self.cfg.ui.verbose:
+                print(f"  … {detail}, no envío nada")
+            return
+
+        t0 = time.perf_counter()
+        try:
+            with log.Timer(f"transcribir {seconds:.1f}s"):
+                result = self.asr.transcribe(samples, sr)
+        except Exception as exc:
+            self.orb.set_state("error", hold_s=2.0)
+            self._tray_state("error")
+            beep("error", self.cfg.ui.beep)
+            print(f"  ✕ error de transcripción: {_short_error(exc)}")
+            return
+
+        if not result.text:
+            self.orb.set_state("idle")
+            log.write("el modelo no devolvió texto")
+            if self.cfg.ui.verbose:
+                print("  … el modelo no devolvió texto")
+            return
+
+        # Última barrera contra alucinaciones: el modelo rellena el ruido con
+        # muletillas de otros idiomas. Mejor no escribir nada que escribir
+        # caracteres chinos en el documento de alguien.
+        # Command Mode: «hazlo más corto» no se escribe, reescribe lo anterior.
+        if (self.formatter is not None and self.cfg.format.command_mode
+                and commands.es_orden(result.text, self._ultimo, ctx.process)):
+            self._ejecutar_orden(result.text, ctx)
+            return
+
+        motivo = looks_hallucinated(result.text)
+        if motivo:
+            self.orb.set_state("idle")
+            log.write(f"descartado por alucinación: {motivo}")
+            if self.cfg.ui.verbose:
+                print(f"  … descartado, parece alucinación: {motivo}")
+            return
+
+        text = result.text
+        polish = None
+        if self.formatter is not None:
+            terminos = dictionary.para_prompt(
+                self.store, ctx.process, result.text,
+                self.cfg.store.max_terminos_prompt,
+            )
+            with log.Timer("pulir"):
+                polish = self.formatter.format(
+                    result.text,
+                    process=ctx.process,
+                    title=ctx.title,
+                    dictionary=terminos,
+                    snippets=dictionary.snippets_para_prompt(self.store),
+                    style_card=(self.store.style_card(ctx.process)
+                                if self.store else ""),
+                    continua=continua,
+                )
+            if polish.fell_back:
+                # Nunca se pierde lo dictado: si el pulido falla, va el crudo.
+                log.write(f"pulido descartado ({polish.fell_back}), uso el crudo")
+            text = polish.text
+
+        out = text
+        if self.cfg.output.trailing_space:
+            out += " "
+        self.injector.inject(out)
+        self._ultimo.guardar(text, ctx.process)
+        log.write(f'inyectado en {ctx.app or "?"}: "{text[:80]}"')
+        self.orb.set_state("done", hold_s=0.8)
+        self._tray_state("idle")
+        beep("done", self.cfg.ui.beep)
+
+        total = time.perf_counter() - t0
+        self._session_count += 1
+        cost_total = result.cost_usd or 0.0
+        if polish is not None and polish.cost_usd:
+            cost_total += polish.cost_usd
+        self._session_cost += cost_total
+
+        print(f'  ✓ "{text}"')
+        if polish is not None and polish.changed and self.cfg.ui.verbose:
+            print(f'    crudo: "{result.text}"')
+        note = f" · pulido {polish.latency_s:.2f}s" if polish and not polish.fell_back else ""
+        print(f"    {seconds:.1f}s audio · {total:.2f}s total{note} "
+              f"· ${cost_total:.5f}")
+
+        if self.store is not None:
+            self._aprender(result.text, text, ctx.process)
+            self.store.guardar_dictado(Dictado(
+                crudo=result.text,
+                final=text,
+                app=ctx.process,
+                titulo=ctx.title,
+                audio_s=seconds,
+                modelo_asr=result.model,
+                modelo_pulido=(polish.model if polish else ""),
+                costo_asr=result.cost_usd or 0.0,
+                costo_pulido=(polish.cost_usd or 0.0) if polish else 0.0,
+                latencia_s=total,
+            ))
+
+
+def _short_error(exc: Exception) -> str:
+    import httpx
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        body = exc.response.text[:300].replace("\n", " ")
+        return f"HTTP {exc.response.status_code} — {body}"
+    return f"{type(exc).__name__}: {exc}"
+
+
+def debug_keys(cfg: Config) -> int:
+    """Muestra en vivo lo que ve el hook, sin tocar audio ni red.
+
+    Sirve para responder la primera pregunta cuando algo no funciona:
+    ¿el acorde llega siquiera al programa?
+    """
+    import ctypes
+
+    q: queue.Queue[HotkeyEvent] = queue.Queue()
+    listener = HotkeyListener(
+        on_event=q.put,
+        ptt=cfg.hotkeys.ptt,
+        handsfree_key=cfg.hotkeys.handsfree_key,
+    )
+    try:
+        listener.start()
+    except OSError as exc:
+        print(f"\n  El hook de teclado NO se pudo instalar: {exc}")
+        print("  Suele ser un antivirus o una política de seguridad bloqueando "
+              "SetWindowsHookEx.\n")
+        return 1
+
+    # Espiamos TODAS las teclas, no solo el acorde. La diferencia entre "no
+    # llega ninguna tecla" y "llegan teclas pero el acorde no" apunta a causas
+    # totalmente distintas: en el primer caso otro programa tiene un hook antes
+    # que el nuestro y se está tragando los eventos.
+    names = {
+        w.VK_LCONTROL: "Ctrl-izq", w.VK_RCONTROL: "Ctrl-der",
+        w.VK_LWIN: "Win-izq", w.VK_RWIN: "Win-der",
+        w.VK_LMENU: "Alt-izq", w.VK_RMENU: "Alt-der",
+        w.VK_LSHIFT: "Shift-izq", w.VK_RSHIFT: "Shift-der",
+        w.VK_SPACE: "Espacio", w.VK_ESCAPE: "Esc",
+    }
+    counters = {"total": 0, "mods": 0}
+    original = listener._handle
+
+    def spy(vk, is_down):
+        counters["total"] += 1
+        if vk in names:
+            counters["mods"] += 1
+            print(f"    tecla: {names[vk]:<10} {'abajo' if is_down else 'arriba':<6} "
+                  f"(vk=0x{vk:02X})")
+        return original(vk, is_down)
+
+    listener._handle = spy
+
+    admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+    print(f"\n  Backends activos: {listener.active_backends}")
+    print(f"  Acorde: {cfg.hotkeys.ptt} (+{cfg.hotkeys.handsfree_key} manos libres)")
+    print(f"  Proceso elevado: {'sí' if admin else 'no'}")
+    if listener.hook_error:
+        print(f"  El hook falló: {listener.hook_error}")
+
+    # Lector crudo de GetAsyncKeyState. Es la prueba definitiva: si mantienes
+    # la tecla Win y esto NUNCA la marca, la tecla no está llegando a Windows
+    # (Razer Synapse "Gaming Mode" desactiva la tecla Windows, por ejemplo) y
+    # entonces no hay software que la pueda detectar.
+    watched = {
+        "Ctrl-izq": (w.VK_LCONTROL,), "Ctrl-der": (w.VK_RCONTROL,),
+        "Win": (w.VK_LWIN, w.VK_RWIN), "BloqMayús": (w.VK_CAPITAL,),
+        "Shift": (w.VK_LSHIFT, w.VK_RSHIFT), "Alt": (w.VK_LMENU, w.VK_RMENU),
+    }
+    raw_seen = {k: False for k in watched}
+
+    def watch_raw():
+        while True:
+            for label, vks in watched.items():
+                if any(w.is_key_down(vk) for vk in vks) and not raw_seen[label]:
+                    raw_seen[label] = True
+                    print(f"    [estado crudo] {label} SÍ llega a Windows")
+            time.sleep(0.01)
+
+    threading.Thread(target=watch_raw, daemon=True).start()
+
+    print("\n  Presiona y suelta Ctrl y Win varias veces, juntas y por separado.")
+    print("  Ctrl+C para salir.\n")
+    try:
+        while True:
+            try:
+                ev = q.get(timeout=1.0)
+            except queue.Empty:
+                continue
+            extra = f"  (mantenido {ev.held_s*1000:.0f} ms)" if ev.held_s else ""
+            ctx = window.current()
+            print(f"  >>> {ev.kind.name}{extra}   [ventana: {ctx.process}]")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        listener.stop()
+
+    print(f"\n  Resumen del hook: {counters['total']} teclas vistas, "
+          f"{counters['mods']} de ellas modificadores.")
+    print("  Estado crudo (GetAsyncKeyState): " + " · ".join(
+        f"{k} {'SÍ' if v else 'NUNCA'}" for k, v in raw_seen.items()))
+
+    never = [k for k, v in raw_seen.items() if not v]
+    if never:
+        print(f"\n  >>> Estas teclas NUNCA llegaron al sistema: {', '.join(never)}")
+        print("      Si presionaste alguna de ellas, el problema no es de este\n"
+              "      programa: ningún software puede detectar una tecla que el\n"
+              "      teclado no entrega.")
+        print("      Causa típica: Razer Synapse en 'Gaming Mode' desactiva la\n"
+              "      tecla Windows. Otros drivers y algunos teclados hacen igual.")
+        print('      Arreglo: elige otra tecla en hotkeys.ptt (ej. "rctrl").')
+    if counters["total"] == 0:
+        print("\n  >>> Ninguna tecla llegó al hook, pero el estado crudo sí las ve.")
+        print("      Otro programa tiene un hook antes que el nuestro y las")
+        print("      consume. El backend 'polling' evita el problema:")
+        print('      pon hotkeys.backend = "polling" en config.toml.')
+    return 0
+
+
+def main() -> int:
+    # line_buffering: sin esto, cuando la salida va a un archivo o a un pipe
+    # Python la almacena en buffer y no se ve nada hasta que el proceso muere.
+    # utf-8: sin esto los acentos salen como mojibake fuera de la consola,
+    # que es justo el texto que este programa produce.
+    # Con pythonw.exe (sin consola) stdout y stderr son None, y cualquier
+    # print() reventaría. Se redirigen a la nada: lo importante ya va al
+    # registro en archivo.
+    import os
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+    # Antes de crear cualquier ventana: si no, el orbe sale borroso en
+    # pantallas escaladas (la tuya está al 125 %).
+    w.set_dpi_awareness()
+
+    parser = argparse.ArgumentParser(prog="dilo", description="Dictado por voz")
+    parser.add_argument(
+        "--list-devices", action="store_true", help="Lista los micrófonos disponibles"
+    )
+    parser.add_argument(
+        "--debug-keys",
+        action="store_true",
+        help="Muestra los eventos del hotkey en vivo, sin audio ni red",
+    )
+    parser.add_argument("--model", help="Sobrescribe el modelo STT de la config")
+    args = parser.parse_args()
+
+    if args.list_devices:
+        print(list_devices())
+        return 0
+
+    cfg = load_config()
+
+    if args.debug_keys:
+        return debug_keys(cfg)
+
+    if not w.claim_single_instance():
+        print(
+            "\n  Ya hay otra instancia de Dilo corriendo.\n"
+            "  Dos instancias dibujan dos orbes y ambas reaccionan al mismo\n"
+            "  atajo, así que se dictaría dos veces y se pagaría dos veces.\n"
+            "  Cierra la otra ventana (o la herramienta de prueba del orbe)\n"
+            "  y vuelve a intentar.\n",
+            file=sys.stderr,
+        )
+        return 1
+
+    log_path = log.start()
+    print(f"\n  Registro: {log_path}")
+
+    # Sin consola (pythonw) un fallo no deja rastro en ninguna parte: el
+    # proceso simplemente desaparece. Esta red lo escribe al registro.
+    def _crash(tipo, valor, tb):
+        import traceback
+        log.write("FALLO NO CONTROLADO:\n"
+                  + "".join(traceback.format_exception(tipo, valor, tb)))
+        log.close()
+
+    sys.excepthook = _crash
+    threading.excepthook = lambda args: _crash(
+        args.exc_type, args.exc_value, args.exc_traceback)
+    if args.model:
+        cfg.openrouter.stt_model = args.model
+
+    if not cfg.openrouter.api_key:
+        print(
+            "Falta OPENROUTER_API_KEY.\n"
+            "Crea un archivo .env en la raíz del proyecto con:\n"
+            "  OPENROUTER_API_KEY=sk-or-v1-...",
+            file=sys.stderr,
+        )
+        return 1
+
+    Dilo(cfg).run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+

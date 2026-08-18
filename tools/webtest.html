@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dilo — banco de pruebas STT</title>
+<style>
+  :root {
+    --bg: #fbfbfa; --panel: #fff; --border: #e3e2df; --text: #1f1e1c;
+    --muted: #75726c; --accent: #c05d2e; --accent-soft: #f6ece6;
+    --ok: #2f7d5a; --bad: #b3412e; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171613; --panel: #201e1a; --border: #35322c; --text: #eceae6;
+      --muted: #9a958c; --accent: #e0834f; --accent-soft: #2c2219;
+      --ok: #6cc39a; --bad: #e08070;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px; margin-bottom: 20px;
+  }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.07em;
+       color: var(--muted); margin: 0 0 14px; font-weight: 600; }
+  .rec-row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); padding: 10px 18px;
+    cursor: pointer; transition: .12s;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #rec {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+    font-weight: 600; padding: 14px 28px; min-width: 210px;
+  }
+  #rec.on { background: var(--bad); border-color: var(--bad); }
+  .timer { font-family: var(--mono); font-size: 26px; min-width: 76px; }
+  .meter { flex: 1; min-width: 160px; height: 8px; background: var(--border);
+           border-radius: 4px; overdilo: hidden; }
+  .meter i { display: block; height: 100%; width: 0%; background: var(--ok); transition: width .07s; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
+  .models { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
+  label.m { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px;
+            border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+  label.m:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  label.m input { margin-top: 3px; flex: none; }
+  label.m code { font-family: var(--mono); font-size: 12.5px; display: block; }
+  label.m span { color: var(--muted); font-size: 12px; }
+  .scroll { overdilo-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 720px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border);
+           vertical-align: top; }
+  th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  td.num { font-family: var(--mono); white-space: nowrap; font-size: 13px; }
+  td.model code { font-family: var(--mono); font-size: 12.5px; }
+  .err { color: var(--bad); font-size: 13px; font-family: var(--mono); }
+  .best { color: var(--ok); font-weight: 600; }
+  .banner { padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-size: 14px;
+            background: var(--accent-soft); border: 1px solid var(--accent); }
+  .empty { color: var(--muted); font-size: 14px; }
+  audio { width: 100%; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Dilo — banco de pruebas STT</h1>
+  <p class="sub">
+    Graba una vez y manda el mismo audio a varios modelos a la vez. Compara texto,
+    latencia y <strong>costo real</strong> leído de <code>usage.cost</code>.
+  </p>
+
+  <div id="banner"></div>
+
+  <div class="panel">
+    <h2>Grabar</h2>
+    <div class="rec-row">
+      <button id="rec">Mantener para grabar</button>
+      <div class="timer" id="timer">0.0s</div>
+      <div class="meter"><i id="meter"></i></div>
+    </div>
+    <p class="hint">
+      Mantén el botón o la barra espaciadora. Para una prueba honesta, di algo que
+      mezcle español e inglés — por ejemplo: «le hice deploy al endpoint y el build
+      falló, hay que revisar el pipeline».
+    </p>
+    <audio id="player" controls hidden></audio>
+  </div>
+
+  <div class="panel">
+    <h2>Modelos</h2>
+    <div class="models" id="models"></div>
+    <p class="hint">
+      Idioma: <strong id="lang">auto</strong> — sin fijar, para que el spanglish no se degrade.
+    </p>
+  </div>
+
+  <div class="panel">
+    <h2>Resultados</h2>
+    <div id="results" class="empty">Todavía nada. Graba algo arriba.</div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let media, recorder, chunks = [], lastBlob = null, lastMime = "audio/webm";
+let t0 = 0, timerId = 0, audioCtx, analyser, meterId = 0, busy = false, recording = false;
+
+async function boot() {
+  const info = await (await fetch("/api/models")).json();
+  $("#lang").textContent = info.language;
+  if (!info.has_key) {
+    $("#banner").innerHTML = `<div class="banner">
+      No hay <code>OPENROUTER_API_KEY</code>. Copia <code>.env.example</code> a
+      <code>.env</code>, pega tu key y reinicia el servidor. Puedes grabar igual,
+      pero transcribir va a fallar.</div>`;
+  }
+  $("#models").innerHTML = info.models.map(m => `
+    <label class="m">
+      <input type="checkbox" value="${m.id}" ${m.default ? "checked" : ""}>
+      <div><code>${m.id}</code><span>${m.label}</span></div>
+    </label>`).join("");
+}
+
+function selectedModels() {
+  return [...document.querySelectorAll("#models input:checked")].map(i => i.value);
+}
+
+async function ensureMic() {
+  if (media) return media;
+  media = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
+  });
+  audioCtx = new AudioContext();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  audioCtx.createMediaStreamSource(media).connect(analyser);
+  return media;
+}
+
+function drawMeter() {
+  const buf = new Uint8Array(analyser.fftSize);
+  analyser.getByteTimeDomainData(buf);
+  let sum = 0;
+  for (const v of buf) { const d = (v - 128) / 128; sum += d * d; }
+  const rms = Math.sqrt(sum / buf.length);
+  $("#meter").style.width = Math.min(100, rms * 320) + "%";
+  meterId = requestAnimationFrame(drawMeter);
+}
+
+async function start() {
+  if (recording || busy) return;
+  try { await ensureMic(); }
+  catch (e) {
+    $("#banner").innerHTML = `<div class="banner">No pude abrir el micrófono: ${e.message}.
+      Revisa los permisos del navegador y de Windows.</div>`;
+    return;
+  }
+  recording = true;
+  chunks = [];
+  for (const t of ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"]) {
+    if (MediaRecorder.isTypeSupported(t)) { lastMime = t.split(";")[0]; break; }
+  }
+  recorder = new MediaRecorder(media, { mimeType: lastMime, audioBitsPerSecond: 32000 });
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = finish;
+  recorder.start();
+  t0 = performance.now();
+  $("#rec").classList.add("on");
+  $("#rec").textContent = "Grabando — suelta para enviar";
+  timerId = setInterval(() => {
+    $("#timer").textContent = ((performance.now() - t0) / 1000).toFixed(1) + "s";
+  }, 100);
+  drawMeter();
+}
+
+function stop() {
+  if (!recording) return;
+  recording = false;
+  clearInterval(timerId);
+  cancelAnimationFrame(meterId);
+  $("#meter").style.width = "0%";
+  $("#rec").classList.remove("on");
+  $("#rec").textContent = "Mantener para grabar";
+  recorder.stop();
+}
+
+async function finish() {
+  const seconds = (performance.now() - t0) / 1000;
+  lastBlob = new Blob(chunks, { type: lastMime });
+  const player = $("#player");
+  player.hidden = false;
+  player.src = URL.createObjectURL(lastBlob);
+  if (seconds < 0.5) {
+    $("#results").innerHTML = `<div class="empty">Muy corto (${seconds.toFixed(1)}s). Intenta de nuevo.</div>`;
+    return;
+  }
+  await send(lastBlob, seconds);
+}
+
+async function send(blob, seconds) {
+  const models = selectedModels();
+  if (!models.length) {
+    $("#results").innerHTML = `<div class="empty">Selecciona al menos un modelo.</div>`;
+    return;
+  }
+  busy = true;
+  $("#rec").disabled = true;
+  $("#results").innerHTML = `<div class="empty">Enviando ${(blob.size/1024).toFixed(0)} KB
+    a ${models.length} modelo(s) en paralelo...</div>`;
+  const ext = lastMime.includes("ogg") ? "ogg" : "webm";
+  try {
+    const res = await fetch("/api/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": lastMime, "X-Models": models.join(","), "X-Audio-Ext": ext },
+      body: blob
+    });
+    const data = await res.json();
+    if (data.error) { $("#results").innerHTML = `<div class="err">${data.error}</div>`; }
+    else { render(data.results, seconds, blob.size); }
+  } catch (e) {
+    $("#results").innerHTML = `<div class="err">${e.message}</div>`;
+  } finally {
+    busy = false;
+    $("#rec").disabled = false;
+  }
+}
+
+function render(rows, seconds, bytes) {
+  const ok = rows.filter(r => r.ok);
+  const fastest = Math.min(...ok.map(r => r.latency_s));
+  const costs = ok.map(r => r.cost_usd).filter(c => c != null);
+  const cheapest = costs.length ? Math.min(...costs) : null;
+
+  const body = rows.map(r => {
+    if (!r.ok) return `<tr><td class="model"><code>${r.model}</code></td>
+      <td colspan="4" class="err">${r.error}</td></tr>`;
+    const dur = r.audio_seconds || seconds;
+    const perHour = r.cost_usd ? "$" + (r.cost_usd / dur * 3600).toFixed(3) : "—";
+    const cost = r.cost_usd != null ? "$" + r.cost_usd.toFixed(6) : "n/d";
+    return `<tr>
+      <td class="model"><code>${r.model}</code></td>
+      <td>${r.text || "<em>(vacío)</em>"}</td>
+      <td class="num ${r.latency_s === fastest ? "best" : ""}">${r.latency_s.toFixed(2)}s</td>
+      <td class="num ${r.cost_usd != null && r.cost_usd === cheapest ? "best" : ""}">${cost}</td>
+      <td class="num">${perHour}</td>
+    </tr>`;
+  }).join("");
+
+  $("#results").innerHTML = `
+    <div class="scroll"><table>
+      <thead><tr><th>Modelo</th><th>Transcripción</th><th>Latencia</th>
+      <th>Costo</th><th>$/hora audio</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>
+    <p class="hint">${seconds.toFixed(1)}s de audio · ${(bytes/1024).toFixed(0)} KB enviados.
+    Multiplica <strong>$/hora</strong> por tus horas de dictado al mes para el costo del ASR.
+    <button id="again" style="margin-left:10px;padding:6px 12px;font-size:13px">
+      Reenviar este mismo audio</button></p>`;
+
+  const again = $("#again");
+  if (again) again.onclick = () => lastBlob && send(lastBlob, seconds);
+}
+
+const rec = $("#rec");
+rec.addEventListener("pointerdown", e => { e.preventDefault(); start(); });
+addEventListener("pointerup", stop);
+addEventListener("keydown", e => {
+  if (e.code === "Space" && !e.repeat && e.target.tagName !== "INPUT") { e.preventDefault(); start(); }
+});
+addEventListener("keyup", e => { if (e.code === "Space") { e.preventDefault(); stop(); } });
+
+boot();
+</script>
+</body>
+</html>

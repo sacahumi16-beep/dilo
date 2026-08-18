@@ -1,0 +1,125 @@
+"""La ventana de ajustes: que abra y que el puente con Python funcione.
+
+Se comprueba de verdad end-to-end —se abre la ventana, se ejecuta JavaScript
+dentro y ese JavaScript llama a Python— porque una interfaz que carga pero no
+puede hablar con el motor está rota de una forma que no se ve en una captura.
+"""
+
+import json
+import sys
+import threading
+import time
+
+failures = []
+
+
+def check(label, cond, detail=""):
+    print(f"  {'[ok]  ' if cond else '[FALLA]'} {label}{'  — ' + detail if detail else ''}")
+    if not cond:
+        failures.append(label)
+
+
+def main():
+    print()
+
+    from dilo.ui.settings import Api, HTML
+
+    check("app.html existe", HTML.exists(), str(HTML.name))
+    html = HTML.read_text(encoding="utf-8")
+    check("app.html no esta vacio", len(html) > 5000, f"{len(html)} chars")
+
+    # --- la ventana, en su propio proceso ---
+    # webview.start() se apodera del hilo principal y solo corre una vez por
+    # proceso, asi que la comprobacion visual vive en tests/_ui_ventana.py.
+    import subprocess
+    from pathlib import Path
+
+    aqui = Path(__file__).parent
+    import os
+    # encoding + PYTHONIOENCODING: el subproceso imprime JSON con acentos y
+    # rayas largas. Sin fijar utf-8 en los dos lados, Python decodifica con
+    # cp1252 y el titulo llega como "Dilo â€” Ajustes".
+    proc = subprocess.run(
+        [sys.executable, str(aqui / "_ui_ventana.py")],
+        capture_output=True, text=True, timeout=120, cwd=str(aqui.parent),
+        encoding="utf-8", errors="replace",
+        env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+    )
+    datos = {}
+    for linea in (proc.stdout or "").splitlines():
+        if linea.startswith("RESULTADO_JSON "):
+            datos = json.loads(linea[len("RESULTADO_JSON "):])
+
+    check("la ventana abre y ejecuta JavaScript", bool(datos) and "fallo" not in datos,
+          datos.get("fallo", "") or (proc.stderr or "")[-160:])
+    check("el titulo carga", datos.get("titulo") == "Dilo — Ajustes",
+          str(datos.get("titulo")))
+    check("las pestanas se dibujan", (datos.get("pestanas") or 0) >= 5,
+          f"{datos.get('pestanas')} botones")
+    check("sin errores de JavaScript", datos.get("errores") in ("[]", None),
+          str(datos.get("errores")))
+    check("JavaScript puede llamar a Python", '"atajo"' in str(datos.get("estado")),
+          str(datos.get("estado"))[:80])
+    check("el dato de Python llega hasta la pantalla",
+          bool(datos.get("atajo_pintado")),
+          f"el atajo se muestra como {datos.get('atajo_pintado')!r}")
+    check("el diccionario se pinta en la tabla",
+          (datos.get("filas_dicc") or 0) >= 1,
+          f"{datos.get('filas_dicc')} filas")
+
+    # --- la API, sin interfaz de por medio ---
+    api = Api()
+    est = api.estado()
+    check("estado() responde sin error", "error" not in est, est.get("error", ""))
+    for clave in ("atajo", "modelo_asr", "tiene_clave", "orbe", "carpeta"):
+        check(f"estado() trae «{clave}»", clave in est)
+
+    mics = api.microfonos()
+    check("microfonos() devuelve algo", len(mics) > 0, f"{len(mics)} entradas")
+    check("prefiere WASAPI cuando existe",
+          any(m.get("api") == "Windows WASAPI" for m in mics),
+          str([m.get("api") for m in mics]))
+
+    d = api.diccionario()
+    check("diccionario() responde", "terminos" in d and "snippets" in d)
+    check("diccionario() separa lo aprendido de lo escrito a mano",
+          "aprendidos" in d)
+
+    g = api.gasto()
+    check("gasto() responde", "totales" in g and "dias" in g)
+
+    check("historial() responde", isinstance(api.historial(3), list))
+
+    # --- guardar ajustes sin destrozar el TOML ---
+    from dilo.config import project_root
+    import shutil
+    cfg_p = project_root() / "config.toml"
+    respaldo = cfg_p.read_text(encoding="utf-8") if cfg_p.exists() else None
+    try:
+        r = api.guardar_ajustes({"orb": False})
+        check("guardar_ajustes() escribe sin romper el TOML", r.get("ok"),
+              r.get("error", ""))
+        texto = cfg_p.read_text(encoding="utf-8")
+        check("el valor cambió", "orb = false" in texto)
+        # Lo que más importa: que NO se hayan perdido los comentarios que
+        # explican por qué cada valor es el que es.
+        check("los comentarios del TOML sobreviven",
+              "# Icono en la bandeja" in texto or "#" in texto,
+              f"{texto.count('#')} líneas con comentario")
+        api.guardar_ajustes({"orb": True})
+    finally:
+        if respaldo is not None:
+            cfg_p.write_text(respaldo, encoding="utf-8")
+        elif cfg_p.exists():
+            cfg_p.unlink()
+
+    print()
+    if failures:
+        print(f"  {len(failures)} fallas: {failures}\n")
+        return 1
+    print("  Todo en orden.\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

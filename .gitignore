@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+config.toml
+*.db
+*.sqlite3
+*.log
+*.log.old
+tests/golden/audio/
+dist/
+build/
+*.egg-info/
+
+dilo.db
+dilo.db-wal
+dilo.db-shm
+
+# Diccionario del usuario: sus terminos y sus datos personales.
+# La plantilla vive en src/dilo/learn/dictionary.py, no aqui.
+diccionario.toml

@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Dilo — Ajustes</title>
+<style>
+  :root{
+    --bg:#171613; --panel:#201e1a; --panel2:#26241f; --border:#35322c;
+    --text:#eceae6; --muted:#9a958c; --accent:#e0834f; --accent-soft:#2c2219;
+    --ok:#6cc39a; --bad:#e08070;
+    --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--text);
+    font:14.5px/1.55 ui-sans-serif,system-ui,"Segoe UI",sans-serif;
+    display:flex;overdilo:hidden;
+    user-select:none;
+  }
+  /* --- barra lateral --- */
+  nav{
+    width:190px;flex:none;background:var(--panel);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;padding:18px 0;
+  }
+  .marca{display:flex;align-items:center;gap:10px;padding:0 18px 18px;}
+  .orbe{width:22px;height:22px;border-radius:50%;
+        background:radial-gradient(circle at 35% 32%,#ffb185,var(--accent) 62%,#a8471c);
+        box-shadow:0 0 14px rgba(224,131,79,.5)}
+  .marca b{font-size:16px;letter-spacing:-.01em}
+  nav button{
+    all:unset;display:block;padding:9px 18px;cursor:pointer;color:var(--muted);
+    font-size:14px;border-left:2px solid transparent;
+  }
+  nav button:hover{color:var(--text);background:rgba(255,255,255,.03)}
+  nav button.on{color:var(--text);border-left-color:var(--accent);background:var(--accent-soft)}
+  .estado{margin-top:auto;padding:14px 18px 0;font-size:12.5px;color:var(--muted);
+          border-top:1px solid var(--border)}
+  .punto{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+  .punto.si{background:var(--ok);box-shadow:0 0 8px rgba(108,195,154,.7)}
+  .punto.no{background:var(--bad)}
+
+  /* --- contenido --- */
+  main{flex:1;overdilo-y:auto;padding:30px 34px 60px}
+  section{display:none;max-width:760px}
+  section.on{display:block}
+  h1{font-size:21px;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0 0 26px;font-size:13.5px}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
+     margin:30px 0 12px;font-weight:600}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;
+        padding:18px;margin-bottom:14px}
+  .fila{display:flex;align-items:center;gap:14px;padding:11px 0;
+        border-bottom:1px solid var(--border)}
+  .fila:last-child{border-bottom:0}
+  .fila .et{flex:1;min-width:0}
+  .fila .et b{display:block;font-weight:500}
+  .fila .et span{color:var(--muted);font-size:12.5px}
+  input[type=text],select,textarea{
+    background:var(--panel2);border:1px solid var(--border);color:var(--text);
+    border-radius:7px;padding:8px 11px;font:inherit;min-width:210px;
+    user-select:text;
+  }
+  input[type=text]:focus,select:focus,textarea:focus{outline:0;border-color:var(--accent)}
+  textarea{width:100%;font-family:var(--mono);font-size:12.5px;resize:vertical}
+  button.b{
+    all:unset;background:var(--accent);color:#1a0f07;font-weight:600;
+    padding:9px 17px;border-radius:7px;cursor:pointer;font-size:13.5px;
+  }
+  button.b:hover{filter:brightness(1.08)}
+  button.b.gris{background:var(--panel2);color:var(--text);border:1px solid var(--border);font-weight:500}
+  /* Interruptor */
+  .sw{width:42px;height:24px;border-radius:12px;background:var(--panel2);
+      border:1px solid var(--border);position:relative;cursor:pointer;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;
+             border-radius:50%;background:var(--muted);transition:.16s}
+  .sw.on{background:var(--accent);border-color:var(--accent)}
+  .sw.on::after{left:20px;background:#1a0f07}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;
+     color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--border)}
+  td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  td.num{font-family:var(--mono);font-size:12.5px;white-space:nowrap;text-align:right}
+  .metricas{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:8px}
+  .metrica{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:15px}
+  .metrica b{display:block;font-size:23px;font-weight:600;letter-spacing:-.02em}
+  .metrica span{color:var(--muted);font-size:12px}
+  .aviso{background:var(--accent-soft);border:1px solid var(--accent);border-radius:9px;
+         padding:13px 15px;margin-bottom:16px;font-size:13.5px}
+  .vacio{color:var(--muted);font-size:13.5px;padding:18px 0}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+  .chip{background:var(--panel2);border:1px solid var(--border);border-radius:20px;
+        padding:2px 10px;font-size:12px;color:var(--muted);font-family:var(--mono)}
+  .fin{position:fixed;bottom:0;left:190px;right:0;background:var(--bg);
+       border-top:1px solid var(--border);padding:12px 34px;display:flex;
+       align-items:center;gap:12px}
+  .fin .msg{color:var(--muted);font-size:13px;flex:1}
+  .fin .msg.ok{color:var(--ok)} .fin .msg.mal{color:var(--bad)}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="marca"><div class="orbe"></div><b>Dilo</b></div>
+  <button data-t="inicio" class="on">Inicio</button>
+  <button data-t="dictado">Dictado</button>
+  <button data-t="diccionario">Diccionario</button>
+  <button data-t="historial">Historial</button>
+  <button data-t="gasto">Gasto</button>
+  <div class="estado" id="estado">comprobando…</div>
+</nav>
+
+<main>
+  <!-- INICIO -->
+  <section id="inicio" class="on">
+    <h1>Dilo</h1>
+    <p class="sub">Dictado por voz para Windows. Mantén el atajo, habla, suelta.</p>
+    <div id="avisoClave"></div>
+    <div class="card">
+      <div class="fila"><div class="et"><b>Atajo para dictar</b>
+        <span>Mantenlo presionado mientras hablas</span></div>
+        <code id="vAtajo" class="chip"></code></div>
+      <div class="fila"><div class="et"><b>Manos libres</b>
+        <span>Cada frase se escribe al hacer una pausa</span></div>
+        <code id="vHF" class="chip"></code></div>
+      <div class="fila"><div class="et"><b>Reconocimiento</b>
+        <span>Convierte tu voz en texto</span></div>
+        <code id="vAsr" class="chip"></code></div>
+      <div class="fila"><div class="et"><b>Pulido</b>
+        <span>Quita muletillas, puntúa y adapta el tono</span></div>
+        <code id="vPul" class="chip"></code></div>
+    </div>
+    <h2>Atajos</h2>
+    <div class="card">
+      <div class="fila"><div class="et"><b>Escape</b><span>Cancela mientras grabas</span></div></div>
+      <div class="fila"><div class="et"><b>Di «hazlo más corto»</b>
+        <span>Justo después de dictar, reescribe lo anterior en vez de escribir esa frase</span></div></div>
+      <div class="fila"><div class="et"><b>Di «pon ahí mi correo»</b>
+        <span>Los snippets se resuelven aunque no los digas literalmente</span></div></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:18px">
+      <button class="b gris" onclick="py.abrir_carpeta()">Abrir la carpeta</button>
+      <button class="b gris" onclick="py.abrir_registro()">Ver el registro</button>
+    </div>
+  </section>
+
+  <!-- DICTADO -->
+  <section id="dictado">
+    <h1>Dictado</h1>
+    <p class="sub">Atajo, micrófono y comportamiento.</p>
+    <h2>Atajo</h2>
+    <div class="card">
+      <div class="fila"><div class="et"><b>Tecla para dictar</b>
+        <span>Ctrl derecho no lo usa ninguna aplicación por sí solo</span></div>
+        <select id="sAtajo">
+          <option value="rctrl">Ctrl derecho</option>
+          <option value="capslock">Bloq Mayús</option>
+          <option value="rshift">Shift derecho</option>
+          <option value="ctrl+shift">Ctrl + Shift</option>
+          <option value="ctrl+win">Ctrl + Win</option>
+          <option value="f13">F13 (tecla macro)</option>
+        </select></div>
+      <div class="fila"><div class="et"><b>Pausa que cierra una frase</b>
+        <span>En manos libres. Menos de 900 ms parte frases por la mitad</span></div>
+        <select id="sSilencio">
+          <option value="700">0,7 s — corta pronto</option>
+          <option value="900">0,9 s — recomendado</option>
+          <option value="1200">1,2 s — más paciente</option>
+        </select></div>
+    </div>
+    <h2>Micrófono</h2>
+    <div class="card">
+      <div class="fila"><div class="et"><b>Entrada</b>
+        <span id="micNota">Se prefiere WASAPI: es la única que abre el aparato de verdad</span></div>
+        <select id="sMic"><option value="">El de Windows</option></select></div>
+    </div>
+    <h2>Comportamiento</h2>
+    <div class="card">
+      <div class="fila"><div class="et"><b>Pausar la música al dictar</b>
+        <span>Spotify, YouTube, VLC… y se reanuda al terminar</span></div>
+        <div class="sw" id="swMusica"></div></div>
+      <div class="fila"><div class="et"><b>Orbe en pantalla</b>
+        <span>Indicador flotante que sigue al cursor entre monitores</span></div>
+        <div class="sw" id="swOrbe"></div></div>
+      <div class="fila"><div class="et"><b>Modo comando</b>
+        <span>«hazlo más corto» reescribe en vez de escribirse</span></div>
+        <div class="sw" id="swCmd"></div></div>
+    </div>
+    <h2>Clave de OpenRouter</h2>
+    <div class="card">
+      <div class="fila"><div class="et"><b>Clave de API</b>
+        <span id="claveNota">Se guarda en el archivo .env, nunca sale de tu equipo</span></div>
+        <input type="text" id="iClave" placeholder="sk-or-v1-…"></div>
+    </div>
+  </section>
+
+  <!-- DICCIONARIO -->
+  <section id="diccionario">
+    <h1>Diccionario</h1>
+    <p class="sub">Tus términos y cómo suele oírlos mal el reconocedor.</p>
+    <div class="aviso">
+      Los <b>alias</b> son la parte que de verdad funciona: le dicen al sistema
+      <i>qué corregir</i>, no solo qué palabra existe. Escribe cómo suena mal,
+      separado por comas.
+    </div>
+    <h2>Términos</h2>
+    <div class="card"><div class="scroll"><table>
+      <thead><tr><th style="width:32%">Se escribe</th><th>Se oye como…</th><th style="width:40px"></th></tr></thead>
+      <tbody id="tbTerm"></tbody></table></div>
+      <button class="b gris" style="margin-top:12px" onclick="addTerm()">+ Añadir término</button>
+    </div>
+    <h2>Snippets</h2>
+    <div class="card"><div class="scroll"><table>
+      <thead><tr><th style="width:32%">Si digo…</th><th>Escribe</th><th style="width:40px"></th></tr></thead>
+      <tbody id="tbSnip"></tbody></table></div>
+      <button class="b gris" style="margin-top:12px" onclick="addSnip()">+ Añadir snippet</button>
+    </div>
+    <h2>Aprendidos solos</h2>
+    <div class="card"><div id="aprendidos" class="vacio">
+      Todavía nada. Cuando el pulido corrija el mismo término tres veces,
+      aparecerá aquí.</div></div>
+  </section>
+
+  <!-- HISTORIAL -->
+  <section id="historial">
+    <h1>Historial</h1>
+    <p class="sub">Lo que has dictado. Nunca se guarda el audio, solo el texto.</p>
+    <div class="card"><div class="scroll"><table>
+      <thead><tr><th style="width:118px">Cuándo</th><th style="width:110px">Dónde</th>
+      <th>Texto</th><th style="width:60px">Pal.</th></tr></thead>
+      <tbody id="tbHist"></tbody></table></div></div>
+  </section>
+
+  <!-- GASTO -->
+  <section id="gasto">
+    <h1>Gasto</h1>
+    <p class="sub">Coste real, medido llamada a llamada.</p>
+    <div class="metricas" id="metricas"></div>
+    <div id="ahorro"></div>
+    <h2>Por día</h2>
+    <div class="card"><div class="scroll"><table>
+      <thead><tr><th>Día</th><th class="num">Dictados</th><th class="num">Palabras</th>
+      <th class="num">Audio</th><th class="num">Coste</th></tr></thead>
+      <tbody id="tbGasto"></tbody></table></div></div>
+  </section>
+</main>
+
+<div class="fin">
+  <div class="msg" id="msg"></div>
+  <button class="b" id="btnGuardar">Guardar cambios</button>
+</div>
+
+<script>
+const py = {};
+let estadoActual = {}, dicc = {terminos:[], snippets:[]}, sucio = false;
+
+// Espera a que el puente con Python esté REALMENTE listo.
+// Comprobar solo que exista window.pywebview.api no basta: ese objeto aparece
+// antes de que se le adjunten los métodos, y llamarlos entonces revienta con
+// "estado is not a function". Hay que comprobar un método concreto.
+function esperarApi(limite=15000){
+  const listo = () => window.pywebview && window.pywebview.api
+                      && typeof window.pywebview.api.estado === "function";
+  return new Promise((resolver, rechazar)=>{
+    if(listo()) return resolver();
+    window.addEventListener("pywebviewready", ()=>{ if(listo()) resolver(); });
+    const t0 = Date.now();
+    const t = setInterval(()=>{
+      if(listo()){ clearInterval(t); resolver(); }
+      else if(Date.now()-t0 > limite){
+        clearInterval(t);
+        rechazar(new Error("El puente con Python no respondió."));
+      }
+    }, 30);
+  });
+}
+function msg(texto, clase=""){
+  const m=document.getElementById("msg"); m.textContent=texto; m.className="msg "+clase;
+  if(texto) setTimeout(()=>{ if(m.textContent===texto){m.textContent="";m.className="msg"} },4000);
+}
+function marcarSucio(){ sucio=true; msg("Hay cambios sin guardar."); }
+
+// --- navegación ---
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
+  document.querySelectorAll("section").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on");
+  document.getElementById(b.dataset.t).classList.add("on");
+  if(b.dataset.t==="historial") cargarHistorial();
+  if(b.dataset.t==="gasto") cargarGasto();
+});
+
+// --- interruptores ---
+function sw(id, valor){
+  const e=document.getElementById(id);
+  e.classList.toggle("on", !!valor);
+  e.onclick=()=>{ e.classList.toggle("on"); marcarSucio(); };
+}
+const swOn = id => document.getElementById(id).classList.contains("on");
+
+// --- carga ---
+async function cargarEstado(){
+  const s = await window.pywebview.api.estado();
+  estadoActual = s;
+  if(s.error){ msg(s.error,"mal"); return; }
+
+  document.getElementById("estado").innerHTML =
+    `<span class="punto ${s.corriendo?"si":"no"}"></span>` +
+    (s.corriendo ? "Dilo está activo" : "Dilo no está corriendo");
+
+  const bonito = {rctrl:"Ctrl derecho", capslock:"Bloq Mayús", rshift:"Shift derecho",
+                  "ctrl+shift":"Ctrl+Shift", "ctrl+win":"Ctrl+Win", f13:"F13"};
+  document.getElementById("vAtajo").textContent = bonito[s.atajo]||s.atajo;
+  document.getElementById("vHF").textContent = (bonito[s.atajo]||s.atajo)+" + Espacio";
+  document.getElementById("vAsr").textContent = s.modelo_asr;
+  document.getElementById("vPul").textContent = s.modelo_pulido || "desactivado";
+
+  document.getElementById("avisoClave").innerHTML = s.tiene_clave ? "" :
+    `<div class="aviso"><b>Falta la clave de OpenRouter.</b> Sin ella no se
+     puede transcribir. Ponla en la pestaña <b>Dictado</b>.</div>`;
+  document.getElementById("claveNota").textContent = s.tiene_clave
+    ? `Guardada (${s.clave_pista}). Escribe una nueva para reemplazarla.`
+    : "Se guarda en el archivo .env, nunca sale de tu equipo";
+
+  document.getElementById("sAtajo").value = s.atajo;
+  sw("swMusica", s.pausar_musica); sw("swOrbe", s.orbe); sw("swCmd", s.command_mode);
+
+  const mics = await window.pywebview.api.microfonos();
+  const sel = document.getElementById("sMic");
+  mics.forEach(m=>{
+    const o=document.createElement("option");
+    o.value=m.nombre; o.textContent=`${m.nombre} — ${m.api} @ ${m.hz} Hz`;
+    sel.appendChild(o);
+  });
+  sel.value = s.microfono.startsWith("(") ? "" : s.microfono;
+  sel.onchange = marcarSucio;
+  document.getElementById("sAtajo").onchange = marcarSucio;
+  document.getElementById("sSilencio").onchange = marcarSucio;
+  document.getElementById("iClave").oninput = marcarSucio;
+}
+
+// --- diccionario ---
+function filaTerm(t){
+  const tr=document.createElement("tr");
+  tr.innerHTML =
+    `<td><input type="text" value="${(t.escribe||"").replace(/"/g,"&quot;")}" style="min-width:0;width:100%"></td>
+     <td><input type="text" value="${(t.suena||[]).join(", ").replace(/"/g,"&quot;")}" placeholder="cómo suena mal, con comas" style="min-width:0;width:100%"></td>
+     <td><button class="b gris" style="padding:5px 10px">✕</button></td>`;
+  tr.querySelectorAll("input").forEach(i=>i.oninput=marcarSucio);
+  tr.querySelector("button").onclick=()=>{tr.remove();marcarSucio()};
+  return tr;
+}
+function filaSnip(s){
+  const tr=document.createElement("tr");
+  tr.innerHTML =
+    `<td><input type="text" value="${(s.digo||"").replace(/"/g,"&quot;")}" style="min-width:0;width:100%"></td>
+     <td><input type="text" value="${(s.escribe||"").replace(/"/g,"&quot;")}" style="min-width:0;width:100%"></td>
+     <td><button class="b gris" style="padding:5px 10px">✕</button></td>`;
+  tr.querySelectorAll("input").forEach(i=>i.oninput=marcarSucio);
+  tr.querySelector("button").onclick=()=>{tr.remove();marcarSucio()};
+  return tr;
+}
+const addTerm = ()=>{document.getElementById("tbTerm").appendChild(filaTerm({}));marcarSucio()};
+const addSnip = ()=>{document.getElementById("tbSnip").appendChild(filaSnip({}));marcarSucio()};
+
+async function cargarDiccionario(){
+  const d = await window.pywebview.api.diccionario();
+  if(d.error) msg("diccionario.toml: "+d.error,"mal");
+  const bt=document.getElementById("tbTerm"), bs=document.getElementById("tbSnip");
+  bt.innerHTML=""; bs.innerHTML="";
+  (d.terminos||[]).forEach(t=>bt.appendChild(filaTerm(t)));
+  (d.snippets||[]).forEach(s=>bs.appendChild(filaSnip(s)));
+
+  const ap=document.getElementById("aprendidos");
+  if((d.aprendidos||[]).length){
+    ap.className="";
+    ap.innerHTML = d.aprendidos.map(a=>
+      `<div class="fila"><div class="et"><b>${a.escribe}</b>
+       <div class="chips">${a.suena.map(s=>`<span class="chip">${s}</span>`).join("")}</div></div>
+       <span style="color:var(--muted);font-size:12.5px">${a.usos} usos</span></div>`).join("");
+  }
+}
+
+async function cargarHistorial(){
+  const h = await window.pywebview.api.historial(60);
+  const tb=document.getElementById("tbHist");
+  if(!h.length){ tb.innerHTML=`<tr><td colspan="4" class="vacio">Todavía no has dictado nada.</td></tr>`; return; }
+  tb.innerHTML = h.map(d=>{
+    const t=(d.creado||"").replace("T"," ").slice(5,16);
+    const app=(d.app||"").replace(".exe","");
+    return `<tr><td class="num" style="text-align:left">${t}</td><td>${app}</td>
+            <td>${(d.final||"").replace(/</g,"&lt;")}</td>
+            <td class="num">${d.palabras||0}</td></tr>`;
+  }).join("");
+}
+
+async function cargarGasto(){
+  const g = await window.pywebview.api.gasto();
+  const t=g.totales||{};
+  const caja=(et,v)=>`<div class="metrica"><b>${v}</b><span>${et}</span></div>`;
+  const d=x=>"$"+(x&&x.coste?x.coste:0).toFixed(4);
+  document.getElementById("metricas").innerHTML =
+    caja("hoy",d(t.hoy))+caja("7 días",d(t.semana))+caja("30 días",d(t.mes))+
+    caja("dictados en total",(t.todo&&t.todo.dictados)||0);
+
+  const mes=(t.mes&&t.mes.coste)||0;
+  document.getElementById("ahorro").innerHTML = mes>0
+    ? `<div class="aviso">En 30 días llevas <b>$${mes.toFixed(4)}</b>.
+       Wispr Flow te habría costado <b>$15.00</b> — esto es
+       <b>${Math.round(15/mes)}× más barato</b>.</div>` : "";
+
+  const tb=document.getElementById("tbGasto");
+  tb.innerHTML = (g.dias||[]).length ? g.dias.map(x=>
+    `<tr><td>${x.dia}</td><td class="num">${x.dictados}</td>
+     <td class="num">${x.palabras||0}</td>
+     <td class="num">${Math.round((x.audio_s||0)/60)} min</td>
+     <td class="num">$${((x.asr||0)+(x.pulido||0)).toFixed(4)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="vacio">Sin datos todavía.</td></tr>`;
+}
+
+// --- guardar ---
+document.getElementById("btnGuardar").onclick = async ()=>{
+  const cambios = {
+    ptt: document.getElementById("sAtajo").value,
+    device: document.getElementById("sMic").value,
+    silence_ms: parseInt(document.getElementById("sSilencio").value,10),
+    pause_playback: swOn("swMusica"),
+    orb: swOn("swOrbe"),
+    command_mode: swOn("swCmd"),
+  };
+  const r1 = await window.pywebview.api.guardar_ajustes(cambios);
+  if(r1.error){ msg(r1.error,"mal"); return; }
+
+  const terminos = [...document.querySelectorAll("#tbTerm tr")].map(tr=>{
+    const i=tr.querySelectorAll("input");
+    return {escribe:i[0].value.trim(),
+            suena:i[1].value.split(",").map(s=>s.trim()).filter(Boolean)};
+  }).filter(t=>t.escribe);
+  const snippets = [...document.querySelectorAll("#tbSnip tr")].map(tr=>{
+    const i=tr.querySelectorAll("input");
+    return {digo:i[0].value.trim(), escribe:i[1].value.trim()};
+  }).filter(s=>s.digo&&s.escribe);
+  const r2 = await window.pywebview.api.guardar_diccionario(terminos, snippets);
+  if(r2.error){ msg(r2.error,"mal"); return; }
+
+  const clave = document.getElementById("iClave").value.trim();
+  if(clave){
+    const r3 = await window.pywebview.api.guardar_clave(clave);
+    if(r3.error){ msg(r3.error,"mal"); return; }
+    document.getElementById("iClave").value="";
+    msg("Guardado. Reinicia Dilo para usar la clave nueva.","ok");
+    sucio=false; await cargarEstado(); return;
+  }
+  sucio=false;
+  msg("Guardado. Dilo lo aplica solo.","ok");
+  await cargarEstado();
+};
+
+(async ()=>{
+  try{
+    await esperarApi();
+    await cargarEstado();
+    await cargarDiccionario();
+  }catch(e){
+    // Sin esto un fallo del puente dejaba la ventana en blanco y en silencio.
+    msg("No pude hablar con Dilo: "+e.message,"mal");
+  }
+})();
+</script>
+</body>
+</html>

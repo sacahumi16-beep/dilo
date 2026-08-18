@@ -1,0 +1,177 @@
+"""Carga de configuración: config.toml + .env."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def project_root() -> Path:
+    # src/dilo/config.py -> src/dilo -> src -> raíz
+    return Path(__file__).resolve().parents[2]
+
+
+def load_dotenv(path: Path | None = None) -> None:
+    """Parser mínimo de .env. Las variables ya presentes en el entorno ganan."""
+    path = path or project_root() / ".env"
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        os.environ.setdefault(key, value)
+
+
+@dataclass
+class OpenRouterConfig:
+    api_key: str = ""
+    stt_model: str = "qwen/qwen3-asr-1.7b"
+    fallback_model: str = "openai/gpt-transcribe"
+    language: str = ""
+    timeout_s: float = 30.0
+    upload_mode: str = "multipart"
+
+
+@dataclass
+class AudioConfig:
+    device: str = ""
+    sample_rate: int = 16000
+    preroll_ms: int = 300
+    max_seconds: int = 120
+    ring_seconds: int = 150
+    codec: str = "flac"
+    mode: str = "on_demand"
+    idle_close_s: float = 8.0
+
+
+@dataclass
+class HotkeyConfig:
+    ptt: str = "rctrl"
+    handsfree_key: str = "space"
+    min_hold_ms: int = 120
+    backend: str = "auto"
+    poll_ms: int = 12
+
+
+@dataclass
+class OutputConfig:
+    method: str = "clipboard"
+    restore_clipboard_ms: int = 300
+    trailing_space: bool = True
+    shift_paste_processes: list[str] = field(
+        default_factory=lambda: [
+            "WindowsTerminal.exe",
+            "wt.exe",
+            "conhost.exe",
+            "powershell.exe",
+            "cmd.exe",
+            "mintty.exe",
+            "alacritty.exe",
+        ]
+    )
+
+
+@dataclass
+class FormatConfig:
+    enabled: bool = True
+    model: str = "openai/gpt-oss-120b"
+    provider: str = "Groq"
+    timeout_s: float = 12.0
+    max_tokens: int = 1200
+    temperature: float = 0.1
+    # Command Mode: decir «hazlo más corto» justo después de dictar reescribe
+    # el bloque anterior en vez de escribir esa frase. Desactívalo si dictas a
+    # menudo frases que empiezan por un imperativo de edición.
+    command_mode: bool = True
+
+
+@dataclass
+class MediaConfig:
+    pause_playback: bool = True
+
+
+@dataclass
+class VadConfig:
+    frame_ms: int = 20
+    # Silencio que cierra una frase. 900 ms y no menos porque las pausas entre
+    # palabras en habla fluida llegan a 300 ms: cortar antes parte la frase.
+    silence_ms: int = 900
+    # Relleno alrededor del segmento. lead recupera el ataque que se come la
+    # histéresis; tail deja dentro la -s final. lead+tail debe ser MENOR que
+    # silence_ms, o dos segmentos consecutivos se solaparían y se duplicarían
+    # palabras. Se valida al construir el Segmenter.
+    lead_ms: int = 250
+    tail_ms: int = 300
+    # Corte de seguridad si alguien lee en voz alta y no calla nunca.
+    max_segment_s: float = 25.0
+
+
+@dataclass
+class StoreConfig:
+    enabled: bool = True
+    # Cuántos términos del diccionario caben en el prompt del pulido. Meter
+    # cientos diluye el sesgo y cuesta tokens sin mejorar nada.
+    max_terminos_prompt: int = 40
+
+
+@dataclass
+class UIConfig:
+    beep: bool = True
+    verbose: bool = True
+    orb: bool = True
+    # Icono en la bandeja del sistema. Es lo que permite correr Dilo sin dejar
+    # una ventana de consola abierta: sin él no habría forma de verlo ni de
+    # cerrarlo.
+    tray: bool = True
+
+
+@dataclass
+class Config:
+    openrouter: OpenRouterConfig = field(default_factory=OpenRouterConfig)
+    audio: AudioConfig = field(default_factory=AudioConfig)
+    hotkeys: HotkeyConfig = field(default_factory=HotkeyConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
+    format: FormatConfig = field(default_factory=FormatConfig)
+    media: MediaConfig = field(default_factory=MediaConfig)
+    store: StoreConfig = field(default_factory=StoreConfig)
+    vad: VadConfig = field(default_factory=VadConfig)
+    ui: UIConfig = field(default_factory=UIConfig)
+
+
+def _fill(target, data: dict) -> None:
+    """Copia solo las claves conocidas; ignora las de más sin romper."""
+    known = {f for f in target.__dataclass_fields__}
+    for key, value in data.items():
+        if key in known:
+            setattr(target, key, value)
+
+
+def load_config(path: Path | None = None) -> Config:
+    load_dotenv()
+    cfg = Config()
+
+    path = path or project_root() / "config.toml"
+    if not path.exists():
+        path = project_root() / "config.example.toml"
+    if path.exists():
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        _fill(cfg.openrouter, raw.get("openrouter", {}))
+        _fill(cfg.audio, raw.get("audio", {}))
+        _fill(cfg.hotkeys, raw.get("hotkeys", {}))
+        _fill(cfg.output, raw.get("output", {}))
+        _fill(cfg.format, raw.get("format", {}))
+        _fill(cfg.media, raw.get("media", {}))
+        _fill(cfg.store, raw.get("store", {}))
+        _fill(cfg.vad, raw.get("vad", {}))
+        _fill(cfg.ui, raw.get("ui", {}))
+
+    cfg.openrouter.api_key = os.environ.get("OPENROUTER_API_KEY", "")
+    if cfg.audio.ring_seconds <= cfg.audio.max_seconds:
+        cfg.audio.ring_seconds = cfg.audio.max_seconds + 30
+    return cfg
