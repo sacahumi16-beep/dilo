@@ -100,7 +100,15 @@ def main():
     g = api.gasto()
     check("gasto() responde", "totales" in g and "dias" in g)
 
-    check("historial() responde", isinstance(api.historial(3), list))
+    # No basta con que devuelva una lista: una columna mal escrita hacia que
+    # el except devolviera [] y la tabla salia vacia sin que fallara nada.
+    h = api.historial(3)
+    check("historial() responde", isinstance(h, list))
+    check("historial() no viene de una excepcion tragada",
+          not (h and "error" in h[0]), (h[0].get("error", "") if h else ""))
+    if h:
+        for clave in ("creado", "final", "t_total_ms", "t_captura_ms", "t_asr_ms"):
+            check(f"historial() trae «{clave}»", clave in h[0])
 
     # --- guardar ajustes sin destrozar el TOML ---
     from dilo.config import project_root

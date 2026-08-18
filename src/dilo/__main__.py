@@ -681,6 +681,10 @@ class Dilo:
                 print("  ✕ cancelado")
 
     def _finish(self) -> None:
+        # Aqui es donde la persona deja de hablar. Todo lo que pase desde este
+        # instante hasta que el ASR contesta es espera suya, incluido leer el
+        # buffer y cerrar el microfono, que antes no los medía nadie.
+        t_soltada = time.perf_counter()
         if self._guard is not None:
             self._guard.cancel()
         if self._t_start is None:
@@ -694,24 +698,25 @@ class Dilo:
         samples = self.capture.read_since(t_start, self.cfg.audio.preroll_ms)
         self.capture.release()
         threading.Thread(
-            target=self._process, args=(samples,), daemon=True
+            target=self._process, args=(samples, t_soltada), daemon=True
         ).start()
 
     # --- trabajo pesado (fuera del hilo de eventos) -------------------------
 
-    def _process(self, samples) -> None:
+    def _process(self, samples, t_soltada: float | None = None) -> None:
         # try/finally y no un resume por cada camino de salida: este método
         # tiene cinco returns distintos, y si uno se olvidara la música se
         # quedaría pausada para siempre.
         try:
-            self._process_inner(samples)
+            self._process_inner(samples, t_soltada)
         finally:
             self.media.resume()
 
-    def _process_inner(self, samples) -> None:
-        self._transcribir_e_inyectar(samples, self._ctx)
+    def _process_inner(self, samples, t_soltada: float | None = None) -> None:
+        self._transcribir_e_inyectar(samples, self._ctx, t_soltada=t_soltada)
 
-    def _transcribir_e_inyectar(self, samples, ctx, continua: bool = False) -> None:
+    def _transcribir_e_inyectar(self, samples, ctx, continua: bool = False,
+                                t_soltada: float | None = None) -> None:
         """Camino único de audio a texto, compartido por push-to-talk y por
         cada segmento de manos libres.
 
@@ -735,6 +740,9 @@ class Dilo:
             return
 
         t0 = time.perf_counter()
+        # Lo que se tardo en tener el audio listo para enviar. En manos libres
+        # no hay tecla que soltar, asi que va a cero y no se inventa nada.
+        ms_captura = (t0 - t_soltada) * 1000 if t_soltada is not None else 0.0
         try:
             with log.Timer(f"transcribir {seconds:.1f}s"):
                 result = self.asr.transcribe(samples, sr)
@@ -872,6 +880,7 @@ class Dilo:
                 costo_asr=result.cost_usd or 0.0,
                 costo_pulido=(polish.cost_usd or 0.0) if polish else 0.0,
                 latencia_s=total,
+                t_captura_ms=ms_captura,
                 t_encode_ms=result.encode_ms,
                 t_asr_ms=result.latency_s * 1000 - result.encode_ms,
                 t_pulido_ms=ms_pulido,

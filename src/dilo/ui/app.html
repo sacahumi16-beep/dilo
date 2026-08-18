@@ -566,8 +566,9 @@ async function cargarEstadisticas(){
     <div class="fila"><div class="et"><b>${ef.terminos_aprendidos} términos aprendidos solos</b>
       <span>Corregidos tres veces por el pulido y promovidos al diccionario</span></div></div>
     <div class="fila"><div class="et"><b>Dónde se va el tiempo</b>
-      <span>ASR ${Math.round(et.asr)} ms · pulido ${Math.round(et.pul)} ms ·
-      codificar ${Math.round(et.cod)} ms · inyectar ${Math.round(et.iny)} ms</span></div></div>`;
+      <span>soltar la tecla ${Math.round(et.cap||0)} ms · ASR ${Math.round(et.asr)} ms ·
+      pulido ${Math.round(et.pul)} ms · codificar ${Math.round(et.cod)} ms ·
+      inyectar ${Math.round(et.iny)} ms</span></div></div>`;
 }
 
 async function cargarHistorial(){
@@ -582,7 +583,8 @@ async function cargarHistorial(){
     const ms=d.t_total_ms||0;
     const tardo = ms ? (ms/1000).toFixed(1).replace(".",",")+" s" : "—";
     const detalle = ms
-      ? `ASR ${Math.round(d.t_asr_ms||0)} ms · pulido ${Math.round(d.t_pulido_ms||0)} ms`
+      ? `soltar la tecla ${Math.round(d.t_captura_ms||0)} ms · ASR ${Math.round(d.t_asr_ms||0)} ms`
+        + ` · pulido ${Math.round(d.t_pulido_ms||0)} ms`
       : "sin medir";
     return `<tr><td class="num" style="text-align:left">${t}</td><td>${app}</td>
             <td>${(d.final||"").replace(/</g,"&lt;")}</td>

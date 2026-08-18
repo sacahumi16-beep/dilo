@@ -240,14 +240,17 @@ class Api:
             conn.row_factory = sqlite3.Row
             filas = conn.execute(
                 """SELECT creado, app, crudo, final, palabras, audio_s,
-                          costo_asr, costo_pulido, t_total_ms, t_asr_ms,
-                          t_pulido_ms
+                          costo_asr, costo_pulido,
+                          latencia_s * 1000 AS t_total_ms, t_captura_ms,
+                          t_asr_ms, t_pulido_ms
                    FROM dictados ORDER BY id DESC LIMIT ?""", (limite,)
             ).fetchall()
             conn.close()
             return [dict(f) for f in filas]
-        except Exception:
-            return []
+        except Exception as exc:
+            # Devolver [] a secas escondio durante horas una columna mal
+            # escrita: la tabla salia vacia y parecia que no habia dictados.
+            return [{"error": f"{type(exc).__name__}: {exc}"}]
 
     def gasto(self) -> dict:
         if not ruta_db().exists():
@@ -357,8 +360,9 @@ class Api:
                 "SELECT COUNT(*) n FROM terminos WHERE origen='aprendido'"
             ).fetchone()["n"]
             etapas = conn.execute(
-                """SELECT AVG(t_asr_ms) asr, AVG(t_pulido_ms) pul,
-                          AVG(t_encode_ms) cod, AVG(t_inyectar_ms) iny
+                """SELECT AVG(t_captura_ms) cap, AVG(t_asr_ms) asr,
+                          AVG(t_pulido_ms) pul, AVG(t_encode_ms) cod,
+                          AVG(t_inyectar_ms) iny
                    FROM dictados WHERE t_asr_ms > 0"""
             ).fetchone()
             # Los rangos se calculan ANTES de cerrar: `rango` usa `conn`, y
@@ -382,7 +386,8 @@ class Api:
                     "pulidos_con_cambio": cambiados,
                     "terminos_aprendidos": aprendidos,
                 },
-                "etapas": {k: (etapas[k] or 0) for k in ("asr", "pul", "cod", "iny")},
+                "etapas": {k: (etapas[k] or 0)
+                           for k in ("cap", "asr", "pul", "cod", "iny")},
             }
         except Exception as exc:
             return {"vacio": True, "error": f"{type(exc).__name__}: {exc}"}

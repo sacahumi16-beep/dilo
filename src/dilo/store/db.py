@@ -97,6 +97,13 @@ _MIGRACIONES = {
     ALTER TABLE dictados ADD COLUMN t_inyectar_ms REAL NOT NULL DEFAULT 0;
     ALTER TABLE dictados ADD COLUMN t_otros_ms    REAL NOT NULL DEFAULT 0;
     """,
+    3: """
+    -- El tramo que faltaba: desde que sueltas la tecla hasta que arranca la
+    -- peticion del ASR. Antes el cronometro empezaba YA dentro del ASR, asi
+    -- que leer el buffer, cerrar el microfono y comprobar que hay voz no los
+    -- medía nadie. Es tiempo que el usuario espera igual.
+    ALTER TABLE dictados ADD COLUMN t_captura_ms REAL NOT NULL DEFAULT 0;
+    """,
 }
 
 
@@ -112,6 +119,7 @@ class Dictado:
     costo_asr: float = 0.0
     costo_pulido: float = 0.0
     latencia_s: float = 0.0
+    t_captura_ms: float = 0.0
     t_encode_ms: float = 0.0
     t_asr_ms: float = 0.0
     t_pulido_ms: float = 0.0
@@ -203,12 +211,14 @@ class Store:
             """INSERT INTO dictados
                (creado, app, titulo, crudo, final, palabras, audio_s,
                 modelo_asr, modelo_pulido, costo_asr, costo_pulido, latencia_s,
-                t_encode_ms, t_asr_ms, t_pulido_ms, t_inyectar_ms, t_otros_ms)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                t_captura_ms, t_encode_ms, t_asr_ms, t_pulido_ms,
+                t_inyectar_ms, t_otros_ms)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (datetime.now().isoformat(timespec="seconds"), d.app, d.titulo,
              d.crudo, d.final, len(d.final.split()), d.audio_s,
              d.modelo_asr, d.modelo_pulido, d.costo_asr, d.costo_pulido,
-             d.latencia_s, d.t_encode_ms, d.t_asr_ms, d.t_pulido_ms,
+             d.latencia_s, d.t_captura_ms, d.t_encode_ms, d.t_asr_ms,
+             d.t_pulido_ms,
              d.t_inyectar_ms, d.t_otros_ms),
         )
         conn.commit()

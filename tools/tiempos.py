@@ -40,7 +40,8 @@ def main() -> int:
         print("  veces con la version nueva y vuelve.\n")
         return 0
 
-    etapas = [("codificar", "t_encode_ms"), ("ASR (red)", "t_asr_ms"),
+    etapas = [("soltar tecla", "t_captura_ms"),
+              ("codificar", "t_encode_ms"), ("ASR (red)", "t_asr_ms"),
               ("pulido", "t_pulido_ms"), ("inyectar", "t_inyectar_ms"),
               ("otros", "t_otros_ms")]
     medias = {n: sum(f[c] for f in filas) / len(filas) for n, c in etapas}
