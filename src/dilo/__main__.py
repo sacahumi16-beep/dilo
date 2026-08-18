@@ -782,10 +782,14 @@ class Dilo:
                 self.store, ctx.process, result.text,
                 self.cfg.store.max_terminos_prompt,
             )
-            # Presupuesto menguante: si el ASR ya se comió su parte, al
-            # pulido le queda menos. Su fallback es gratis (el texto crudo),
-            # así que esperarlo mucho no se justifica nunca.
-            self.formatter.timeout_s = min(2.5, max(1.2, 6.0 - (time.perf_counter() - t0)))
+            # El plazo va por LONGITUD del texto, no por lo que quede de un
+            # presupuesto fijo. Medido contra el modelo real: 13 palabras se
+            # pulen en 1,4-2,8 s y 168 palabras en 9,4-11,3 s. El tope fijo de
+            # 2,5 s que había aquí condenaba a cualquier dictado largo a
+            # perder el pulido entero; no se notaba solo porque el plazo no se
+            # aplicaba de verdad (ver net.py: httpx lo reinicia con cada trozo).
+            palabras = len(result.text.split())
+            self.formatter.timeout_s = min(15.0, max(3.0, 2.0 + 0.07 * palabras))
             # ¿Hace falta pulir, o el transcript ya viene limpio?
             hace_falta, motivo = (True, "")
             if self.cfg.format.saltar_si_limpio:

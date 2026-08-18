@@ -73,6 +73,19 @@ def main():
         hace, motivo = necesita_pulido(t)
         check(f"pule: {t!r}", hace, motivo)
 
+
+    # El reconocedor es un modelo chino y cuela su propia muletilla en audio
+    # largo. Salido de un dictado real de 119 s en ingles.
+    hace, motivo = necesita_pulido(
+        "She was using the granular zinc. 嗯。 The objective is to measure it.")
+    check("pule si aparece un caracter de otro alfabeto", hace, motivo)
+    # Pero el latino extendido, los signos y las monedas son normales aqui.
+    for t in ["The naïve approach costs $5.", "Necesito 20 € para el café.",
+              "Está muy bien, ¿no crees?", "Se llama «Dilo» — con raya."]:
+        hace, motivo = necesita_pulido(t)
+        check(f"no lo confunde con alfabeto raro: {t[:28]!r}",
+              motivo != "tiene un carácter de otro alfabeto", motivo)
+
     print()
     if failures:
         print(f"  {len(failures)} fallas: {failures}\n")

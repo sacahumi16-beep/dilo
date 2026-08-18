@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import httpx
 
+from .. import net
+
 from .prompts import SYSTEM, build_user_message
 
 BASE_URL = "https://openrouter.ai/api/v1"
@@ -120,8 +122,11 @@ class Formatter:
 
         t0 = time.perf_counter()
         try:
-            resp = self._client.post("/chat/completions", json=payload,
-                                     timeout=self.timeout_s)
+            # net.post y no _client.post: el plazo de httpx se reinicia con
+            # cada trozo, y con relleno de por medio no acota nada. Medido:
+            # "pulir: ok en 43823 ms" con un presupuesto de 2,5 s.
+            resp = net.post(self._client, "/chat/completions", json=payload,
+                            plazo_s=self.timeout_s)
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:

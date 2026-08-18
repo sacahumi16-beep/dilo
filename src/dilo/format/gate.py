@@ -40,6 +40,34 @@ _SIGNOS = re.compile(r"\b(?:punto\s+y\s+aparte|nueva\s+l[ií]nea|"
 
 _FIN = ".!?…\"'»)"
 
+# El reconocedor es un modelo chino y, en audio largo, cuela de vez en cuando
+# una muletilla en su idioma: «嗯。» en mitad de una frase en inglés. Salido de
+# un dictado real de 119 s. El texto por lo demás parecía perfecto —mayúscula
+# al principio, punto al final— así que el filtro lo dejaba pasar sin pulir y
+# el carácter llegaba al documento.
+#
+# Se marca cualquier cosa fuera del latino extendido y sus signos. No se borra
+# aquí: se manda a pulir, y el pulido lo quita como la muletilla que es.
+# Rangos permitidos: latino basico y extendido, sus signos y los simbolos
+# de moneda. Se escriben con ord() y no con escapes de regex a proposito:
+# un \x00 mal escapado mete un byte nulo en el archivo y deja de importar.
+_PERMITIDO = (
+    (0x20, 0x7E),      # ASCII imprimible
+    (0xA0, 0x24F),     # latino-1 y latino extendido A y B
+    (0x2000, 0x206F),  # comillas, rayas, puntos suspensivos
+    (0x20A0, 0x20BF),  # euro y demas monedas
+)
+
+
+def _caracter_extrano(t: str) -> str:
+    for ch in t:
+        c = ord(ch)
+        if c in (9, 10, 13):
+            continue
+        if not any(a <= c <= z for a, z in _PERMITIDO):
+            return ch
+    return ""
+
 
 def necesita_pulido(texto: str, alias: list[str] | None = None,
                     max_palabras_limpias: int = 40) -> tuple[bool, str]:
@@ -61,6 +89,9 @@ def necesita_pulido(texto: str, alias: list[str] | None = None,
         return True, "parece una autocorrección hablada"
     if _SIGNOS.search(t):
         return True, "dicta signos de puntuación"
+    raro = _caracter_extrano(t)
+    if raro:
+        return True, f"tiene un carácter de otro alfabeto («{raro}»)"
 
     # El reconocedor casi nunca pone la apertura de interrogacion o
     # exclamacion, que en espanol es obligatoria. Es el arreglo mas frecuente

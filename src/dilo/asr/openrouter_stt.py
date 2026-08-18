@@ -14,6 +14,8 @@ import base64
 import time
 
 import httpx
+
+from .. import net
 import numpy as np
 
 from ..audio.encode import encode
@@ -161,11 +163,11 @@ class OpenRouterSTT:
         fields = {"model": model or self.model}
         if self.language:
             fields["language"] = self.language
-        resp = self._client.post(
-            "/audio/transcriptions",
+        resp = net.post(
+            self._client, "/audio/transcriptions",
             data=fields,
             files={"file": (f"audio.{ext}", audio, mime)},
-            timeout=plazo_s,
+            plazo_s=plazo_s if plazo_s is not None else self.timeout_s,
         )
         resp.raise_for_status()
         return resp.json()
@@ -181,7 +183,7 @@ class OpenRouterSTT:
         }
         if self.language:
             payload["language"] = self.language
-        resp = self._client.post("/audio/transcriptions", json=payload,
-                                 timeout=plazo_s)
+        resp = net.post(self._client, "/audio/transcriptions", json=payload,
+                        plazo_s=plazo_s if plazo_s is not None else self.timeout_s)
         resp.raise_for_status()
         return resp.json()
