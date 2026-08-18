@@ -48,11 +48,14 @@ class Formatter:
         timeout_s: float = 12.0,
         max_tokens: int = 1200,
         temperature: float = 0.1,
+        reasoning_effort: str = "low",
     ) -> None:
         self.model = model
         self.provider = provider
         self.max_tokens = max_tokens
         self.temperature = temperature
+        self.reasoning_effort = reasoning_effort
+        self.timeout_s = timeout_s
         self._client = httpx.Client(
             base_url=BASE_URL,
             http2=True,
@@ -107,13 +110,18 @@ class Formatter:
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
         }
+        if self.reasoning_effort:
+            # El pulido no es una tarea de razonamiento: es reescritura guiada.
+            # Dejar que el modelo delibere solo anade latencia y coste.
+            payload["reasoning"] = {"effort": self.reasoning_effort}
         if self.provider:
             payload["provider"] = {"order": [self.provider],
                                    "allow_fallbacks": True}
 
         t0 = time.perf_counter()
         try:
-            resp = self._client.post("/chat/completions", json=payload)
+            resp = self._client.post("/chat/completions", json=payload,
+                                     timeout=self.timeout_s)
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:

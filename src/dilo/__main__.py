@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import queue
+from collections import deque
 import sys
 import threading
 import time
@@ -102,6 +103,7 @@ class Dilo:
                 timeout_s=cfg.format.timeout_s,
                 max_tokens=cfg.format.max_tokens,
                 temperature=cfg.format.temperature,
+                reasoning_effort=cfg.format.reasoning_effort,
             )
             if cfg.format.enabled and cfg.openrouter.api_key
             else None
@@ -142,11 +144,15 @@ class Dilo:
         self._segments: queue.Queue = queue.Queue()
         self._segment_worker: threading.Thread | None = None
         self._ultimo = commands.Ultimo()
+        # Audio de dictados que no se pudieron procesar. En memoria y
+        # acotado: nunca toca el disco.
+        self._trastero: deque = deque(maxlen=3)
         self._salir = threading.Event()
         self.tray = Tray(
             titulo="Dilo · listo para dictar",
             acciones={
                 "Ajustes": lambda: _lanzar_bat("Ajustes.bat"),
+                "Reintentar lo último que falló": self._reintentar_ultimo,
                 "Editar diccionario": lambda: _abrir(project_root() / "diccionario.toml"),
                 "Ver gasto": lambda: _lanzar_bat("Ver gasto.bat"),
                 "Ver registro": lambda: _abrir(project_root() / "dilo.log"),
@@ -283,6 +289,29 @@ class Dilo:
 
         threading.Thread(target=watch, name="dilo-rawkeys", daemon=True).start()
 
+    def _guardar_en_trastero(self, samples, ctx, motivo: str) -> None:
+        """Conserva un dictado que no se pudo procesar, para poder reintentarlo.
+
+        SIEMPRE en memoria y NUNCA en disco: el audio es lo único de verdad
+        sensible que pasa por aquí, y store/db.py promete explícitamente que no
+        se guarda. Un `deque` acotado evita que una racha de fallos se coma la
+        memoria.
+        """
+        self._trastero.append((samples, ctx, motivo, time.strftime("%H:%M:%S")))
+        log.write(f"trastero: guardado un dictado fallido ({motivo})")
+
+    def _reintentar_ultimo(self) -> None:
+        if not self._trastero:
+            log.write("trastero: no hay nada que reintentar")
+            return
+        samples, ctx, _motivo, _hora = self._trastero.pop()
+        print("  ↻ reintentando el último dictado que falló…")
+        log.write("trastero: reintentando")
+        threading.Thread(
+            target=lambda: self._transcribir_e_inyectar(samples, ctx),
+            daemon=True,
+        ).start()
+
     def _tray_state(self, estado: str) -> None:
         """El icono de la bandeja refleja el mismo estado que el orbe.
 
@@ -311,7 +340,22 @@ class Dilo:
             log.write("orden descartada: sin reemplazo válido, no se borró nada")
             return
 
-        # A partir de aquí ya hay reemplazo en la mano: ahora sí se puede borrar.
+        # GUARDIA DE FOCO. La reescritura tarda ~1 s, y en ese hueco el usuario
+        # pudo cambiar de ventana. Borrar aquí a ciegas mandaría decenas de
+        # retrocesos a una aplicación ajena y destruiría texto que no es
+        # nuestro. Se comprueba justo antes de tocar nada.
+        ahora = window.current()
+        if ahora.process != ctx.process:
+            self.orb.set_state("error", hold_s=1.5)
+            beep("error", self.cfg.ui.beep)
+            print(f"  ✕ cambiaste de {ctx.app or '?'} a {ahora.app or '?'}; "
+                  "no reescribo para no borrar texto ajeno")
+            log.write(f"orden cancelada: el foco paso de {ctx.process} a "
+                      f"{ahora.process}; no se borro nada")
+            return
+
+        # A partir de aquí ya hay reemplazo en la mano y seguimos en la misma
+        # ventana: ahora sí se puede borrar.
         cola = " " if self.cfg.output.trailing_space else ""
         self.injector.reemplazar(len(viejo) + len(cola), nuevo + cola)
         self._ultimo.guardar(nuevo, ctx.process)
@@ -678,10 +722,16 @@ class Dilo:
             with log.Timer(f"transcribir {seconds:.1f}s"):
                 result = self.asr.transcribe(samples, sr)
         except Exception as exc:
+            # LA INVARIANTE Nº1. Antes de esto, un fallo de red hacía `return` y
+            # el audio se recolectaba: la persona había hablado treinta segundos
+            # y no quedaba nada, ni forma de reintentar. Ahora se guarda en
+            # memoria para poder recuperarlo desde la bandeja.
+            self._guardar_en_trastero(samples, ctx, _short_error(exc))
             self.orb.set_state("error", hold_s=2.0)
             self._tray_state("error")
             beep("error", self.cfg.ui.beep)
             print(f"  ✕ error de transcripción: {_short_error(exc)}")
+            print("     El audio quedó guardado: bandeja → «Reintentar lo último»")
             return
 
         if not result.text:
@@ -715,6 +765,10 @@ class Dilo:
                 self.store, ctx.process, result.text,
                 self.cfg.store.max_terminos_prompt,
             )
+            # Presupuesto menguante: si el ASR ya se comió su parte, al
+            # pulido le queda menos. Su fallback es gratis (el texto crudo),
+            # así que esperarlo mucho no se justifica nunca.
+            self.formatter.timeout_s = min(2.5, max(1.2, 6.0 - (time.perf_counter() - t0)))
             with log.Timer("pulir"):
                 polish = self.formatter.format(
                     result.text,

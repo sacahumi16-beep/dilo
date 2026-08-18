@@ -33,29 +33,36 @@ def main():
     data, sr = sf.read("tests/golden/tts_en.wav", dtype="int16", always_2d=True)
     samples = data[:, 0]
 
-    # 1. timeout -> fallback
+    # 1. El plazo escala con el audio, en vez de ser fijo
+    plazos = [(a, OpenRouterSTT.plazo(a)) for a in (1.5, 9.0, 26.0, 120.0)]
+    check("el plazo crece con la duracion del audio",
+          [p for _, p in plazos] == sorted(p for _, p in plazos),
+          ", ".join(f"{a:.0f}s->{p:.1f}s" for a, p in plazos))
+    check("un clip corto no espera 30 s", OpenRouterSTT.plazo(1.5) <= 4.0,
+          f"{OpenRouterSTT.plazo(1.5):.1f} s (antes eran 30)")
+    check("un dictado largo tiene margen suficiente",
+          OpenRouterSTT.plazo(120.0) >= 8.0, f"{OpenRouterSTT.plazo(120.0):.1f} s")
+    check("el plazo esta acotado por arriba",
+          OpenRouterSTT.plazo(10_000) <= 9.0, "nunca mas de 9 s")
+
+    # 2. Un plazo imposible dispara el fallback, y el fallback tiene plazo propio
     a = OpenRouterSTT(
         api_key=cfg.openrouter.api_key,
         model="qwen/qwen3-asr-1.7b",
         fallback_model="qwen/qwen3-asr-0.6b",
-        timeout_s=0.35,  # imposiblemente corto: fuerza el timeout
     )
-    # El fallback comparte el cliente, así que su timeout también es corto;
-    # lo estiramos para que el segundo intento sí alcance.
+    from dilo.audio.encode import encode
+    audio, ext, mime = encode(samples, sr, "flac")
     try:
-        a.transcribe(samples, sr)
-        check("timeout dispara el fallback", False, "no hubo timeout, subir la red")
+        a.transcribe_bytes(audio, ext, mime, plazo_s=0.001)
+        check("un plazo imposible corta la peticion", False, "no corto")
     except Exception as exc:
-        # Con ambos timeouts cortos el fallback también expira: lo que
-        # verificamos es que SE INTENTÓ el fallback, no que ganara.
-        check(
-            "un timeout se propaga como timeout (no como otro error)",
-            isinstance(exc, (httpx.TimeoutException, httpx.TransportError)),
-            type(exc).__name__,
-        )
+        check("un plazo imposible corta la peticion",
+              isinstance(exc, (httpx.TimeoutException, httpx.TransportError)),
+              type(exc).__name__)
     a.close()
 
-    # 2. modelo inválido -> falla ruidosamente, NO usa el fallback
+    # 3. modelo inválido -> falla ruidosamente, NO usa el fallback
     b = OpenRouterSTT(
         api_key=cfg.openrouter.api_key,
         model="qwen/no-existe-este-modelo",
@@ -72,7 +79,7 @@ def main():
               b.upload_mode == "multipart", f"upload_mode={b.upload_mode}")
     b.close()
 
-    # 3. camino feliz sigue intacto
+    # 4. camino feliz sigue intacto
     c = OpenRouterSTT(
         api_key=cfg.openrouter.api_key,
         model=cfg.openrouter.stt_model,

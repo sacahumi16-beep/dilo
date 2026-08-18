@@ -65,11 +65,20 @@ def main():
     left, top, right, bottom, dpi = w.active_monitor_area()
     x, y, scale = ov.Overlay._target_position()
 
-    pt = w.wintypes.POINT()
-    w.user32.GetCursorPos(ctypes.byref(pt))
+    # Se coloca el cursor en un punto conocido en vez de leer donde este:
+    # si el raton esta sobre la barra de tareas, su Y cae FUERA del area util
+    # y la comprobacion fallaba por un motivo que no tiene nada que ver.
+    w.user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
+    guardado = w.wintypes.POINT()
+    w.user32.GetCursorPos(ctypes.byref(guardado))
+    l0, t0_, r0, b0 = mons[0]["work"]
+    w.user32.SetCursorPos((l0 + r0) // 2, (t0_ + b0) // 2)
+    time.sleep(0.2)
+    elegido = w.active_monitor_area()
+    w.user32.SetCursorPos(guardado.x, guardado.y)
     check("sigue al cursor, no a la ventana activa",
-          left <= pt.x <= right and top <= pt.y <= bottom,
-          f"cursor en ({pt.x},{pt.y}), monitor elegido ({left},{top})-({right},{bottom})")
+          elegido[0] == l0 and elegido[2] == r0,
+          f"cursor puesto en el monitor ({l0},{t0_}), eligio ({elegido[0]},{elegido[1]})")
 
     check("el orbe queda dentro del monitor activo",
           left <= x and x + ov.SIZE_PX <= right and top <= y and y + ov.SIZE_PX <= bottom,

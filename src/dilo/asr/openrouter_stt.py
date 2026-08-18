@@ -75,11 +75,25 @@ class OpenRouterSTT:
 
     # --- transcripción ------------------------------------------------------
 
+    @staticmethod
+    def plazo(audio_s: float) -> float:
+        """Cuánto esperar antes de rendirse, según lo que dure el audio.
+
+        Un plazo fijo es el error de fondo: 30 s son 25 veces lo que tarda un
+        clip de segundo y medio, y solo 6 veces lo que tarda uno de 26 s. Medido
+        en producción: un dictado de 5 palabras se quedó 30 s colgado en un
+        socket muerto y luego el respaldo contestó en 1,3 s. Treinta de esos
+        treinta y dos segundos fueron espera pura.
+        """
+        return min(9.0, max(3.5, 3.0 + 0.15 * audio_s))
+
     def transcribe(self, samples: np.ndarray, sample_rate: int) -> Transcript:
         audio, ext, mime = encode(samples, sample_rate, self.codec)
-        return self.transcribe_bytes(audio, ext, mime)
+        segundos = len(samples) / sample_rate if sample_rate else 0.0
+        return self.transcribe_bytes(audio, ext, mime, plazo_s=self.plazo(segundos))
 
-    def transcribe_bytes(self, audio: bytes, ext: str, mime: str) -> Transcript:
+    def transcribe_bytes(self, audio: bytes, ext: str, mime: str,
+                         plazo_s: float | None = None) -> Transcript:
         """Transcribe audio ya codificado.
 
         Separado de `transcribe` para poder pasar directo lo que graba un
@@ -87,7 +101,7 @@ class OpenRouterSTT:
         """
         t0 = time.perf_counter()
         try:
-            data, model = self._call(self.model, audio, ext, mime)
+            data, model = self._call(self.model, audio, ext, mime, plazo_s)
         except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as exc:
             # En las pruebas reales `whisper-large-v3` dio ReadTimeout, así que
             # un proveedor lento no puede tumbar el dictado.
@@ -97,7 +111,9 @@ class OpenRouterSTT:
             # significaría pagar 10× de más sin enterarse.
             if not self.fallback_model or _is_client_error(exc):
                 raise
-            data, model = self._call(self.fallback_model, audio, ext, mime)
+            # Al respaldo se le da el plazo completo otra vez: si el
+            # primero murio por un socket rancio, este empieza limpio.
+            data, model = self._call(self.fallback_model, audio, ext, mime, plazo_s)
 
         latency = time.perf_counter() - t0
         usage = data.get("usage") or {}
@@ -109,10 +125,11 @@ class OpenRouterSTT:
             raw_usage=usage,
         )
 
-    def _call(self, model: str, audio: bytes, ext: str, mime: str) -> tuple[dict, str]:
+    def _call(self, model: str, audio: bytes, ext: str, mime: str,
+              plazo_s: float | None = None) -> tuple[dict, str]:
         if self.upload_mode == "multipart":
             try:
-                return self._post_multipart(audio, ext, mime, model), model
+                return self._post_multipart(audio, ext, mime, model, plazo_s), model
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code not in (400, 404, 415, 422):
                     raise
@@ -120,14 +137,15 @@ class OpenRouterSTT:
                 # lo devuelve un nombre de modelo inválido, y ahí el transporte
                 # no tiene la culpa: solo nos quedamos en JSON si JSON sí sirvió.
                 try:
-                    data = self._post_json(audio, ext, model)
+                    data = self._post_json(audio, ext, model, plazo_s)
                 except httpx.HTTPStatusError:
                     raise exc from None
                 self.upload_mode = "json"
                 return data, model
-        return self._post_json(audio, ext, model), model
+        return self._post_json(audio, ext, model, plazo_s), model
 
-    def _post_multipart(self, audio: bytes, ext: str, mime: str, model: str = "") -> dict:
+    def _post_multipart(self, audio: bytes, ext: str, mime: str, model: str = "",
+                        plazo_s: float | None = None) -> dict:
         fields = {"model": model or self.model}
         if self.language:
             fields["language"] = self.language
@@ -135,11 +153,13 @@ class OpenRouterSTT:
             "/audio/transcriptions",
             data=fields,
             files={"file": (f"audio.{ext}", audio, mime)},
+            timeout=plazo_s,
         )
         resp.raise_for_status()
         return resp.json()
 
-    def _post_json(self, audio: bytes, ext: str, model: str = "") -> dict:
+    def _post_json(self, audio: bytes, ext: str, model: str = "",
+                   plazo_s: float | None = None) -> dict:
         payload: dict = {
             "model": model or self.model,
             "input_audio": {
@@ -149,6 +169,7 @@ class OpenRouterSTT:
         }
         if self.language:
             payload["language"] = self.language
-        resp = self._client.post("/audio/transcriptions", json=payload)
+        resp = self._client.post("/audio/transcriptions", json=payload,
+                                 timeout=plazo_s)
         resp.raise_for_status()
         return resp.json()

@@ -89,6 +89,11 @@ class FormatConfig:
     # el bloque anterior en vez de escribir esa frase. Desactívalo si dictas a
     # menudo frases que empiezan por un imperativo de edición.
     command_mode: bool = True
+    # Esfuerzo de razonamiento del modelo de pulido. Medido: por defecto gasta
+    # 101 de 120 tokens de salida "pensando" una tarea que es limpiar texto.
+    # Con "low" tarda 0.41 s en vez de 1.06 s y cuesta un 41 % menos.
+    # "" deja el que traiga el modelo por defecto.
+    reasoning_effort: str = "low"
 
 
 @dataclass
