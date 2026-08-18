@@ -21,12 +21,15 @@ import time
 import timeit
 import tomllib
 
-sys.path.insert(0, r"C:\Users\usaah\AppData\Local\Temp\claude\C--Users-usaah-Desktop-voice-to-text-model\1b795eb9-0921-42c9-9735-4550679ceb63\scratchpad")
-sys.path.insert(0, r"C:\Users\usaah\Desktop\voice to text model\src")
+sys.path.insert(0, "src")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from literales_final import (Abreviatura, Reglas, aplicar,       # noqa: E402
-                            compilar)
+# Del modulo QUE SE INSTALA. La primera version de este archivo apuntaba a una
+# copia en una carpeta temporal, asi que las 53 comprobaciones pasaban aunque
+# el modulo del repo estuviera roto o borrado.
+from dilo.format.literales import (Abreviatura, Reglas,          # noqa: E402
+                                   aplicar, compilar,
+                                   mayuscula_inicial)
 from dilo.format.gate import necesita_pulido                     # noqa: E402
 from dilo.store.db import ruta_db                                # noqa: E402
 
@@ -427,6 +430,22 @@ def main():
     print()
     print(f"  Referencia: una llamada de pulido son ~600000 µs. "
           f"Esta etapa son {seg*1e6:.1f} µs, {600000/(seg*1e6):,.0f} veces menos.")
+
+    print("  --- D. la mayuscula que arrastra un termino del diccionario ---")
+    T = ["bro", "spanglish", "voy a"]
+    check("capitaliza el termino que abre el dictado",
+          mayuscula_inicial("bro, te paso esto.", T), "Bro, te paso esto.")
+    check("no toca lo que ya venia bien",
+          mayuscula_inicial("Bro, te paso esto.", T), "Bro, te paso esto.")
+    check("no toca el termino en mitad de frase",
+          mayuscula_inicial("todo bien, bro.", T), "todo bien, bro.")
+    # Lo importante: que NO sea un "capitaliza siempre". Un comando dictado a
+    # una terminal o un identificador se destrozarian.
+    check("no toca una palabra que no es termino",
+          mayuscula_inicial("npm install express", T), "npm install express")
+    check("no toca camelCase", mayuscula_inicial("iPhone nuevo", T), "iPhone nuevo")
+    check("sin terminos no hace nada", mayuscula_inicial("bro, hola", []), "bro, hola")
+    check("texto vacio no revienta", mayuscula_inicial("", T), "")
     print()
     if fallos:
         print(f"  {len(fallos)} fallas:")

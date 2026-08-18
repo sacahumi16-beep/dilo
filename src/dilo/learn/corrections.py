@@ -43,6 +43,40 @@ def _solo_acentos_o_mayusculas(a: str, b: str) -> bool:
     return _plano(a) == _plano(b)
 
 
+# Terminaciones de flexion: plural, conjugacion, genero. Si las dos palabras se
+# separan SOLO por una de estas, no es un termino mal oido — es el pulido
+# arreglando la gramatica, que es su trabajo.
+_INFLEXIONES = frozenset((
+    "", "s", "es", "n", "an", "en", "a", "o", "e", "as", "os", "ar", "er",
+    "ir", "ado", "ida", "ido", "aba", "ia", "eis", "ing", "ed", "est", "er",
+))
+
+
+def _solo_flexion(a: str, b: str) -> bool:
+    """¿Son la misma palabra con distinta terminacion?
+
+    Salio de mirar lo que el sistema estaba anotando de verdad en la base del
+    usuario: «steps» -> «step», «form» -> «forms», «revisa» -> «revises». Las
+    tres son gramatica, no vocabulario, y a la tercera aparicion se habrian
+    promovido a termino del diccionario. Un termino ademas FUERZA la llamada de
+    pulido, asi que el ruido no solo ensucia: cuesta latencia.
+
+    Se exige raiz comun larga y que las DOS colas sean terminaciones de
+    flexion. Pedir solo una dejaria fuera «postgres» -> «PostgreSQL», que si es
+    un termino de verdad (cola «ql», que no es una flexion).
+    """
+    pa, pb = _plano(a), _plano(b)
+    corto = min(len(pa), len(pb))
+    comun = 0
+    while comun < corto and pa[comun] == pb[comun]:
+        comun += 1
+    if comun < max(4, int(corto * 0.7)):
+        return False
+    cola_a, cola_b = pa[comun:], pb[comun:]
+    return (len(cola_a) <= 3 and len(cola_b) <= 3
+            and cola_a in _INFLEXIONES and cola_b in _INFLEXIONES)
+
+
 def _parecidas(a: str, b: str, minimo: float = 0.55) -> bool:
     """¿Suenan lo bastante parecido como para ser la misma palabra mal oída?
 
@@ -96,6 +130,8 @@ def extraer(crudo: str, pulido: str, max_pares: int = 6) -> list[tuple[str, str]
                 continue
             if _solo_acentos_o_mayusculas(oido, correcto):
                 continue      # el pulido solo puso la tilde; no hay nada que aprender
+            if _solo_flexion(oido, correcto):
+                continue      # plural o conjugacion: gramatica, no vocabulario
             if len(correcto) < 3 or len(oido) < 3:
                 continue
             if not _parecidas(oido, correcto):

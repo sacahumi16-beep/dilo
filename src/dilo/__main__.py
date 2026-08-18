@@ -840,6 +840,11 @@ class Dilo:
         text = literales.aplicar(text, self._abreviaturas)
         if self.cfg.format.fechas:
             text = fmt_fechas.aplicar(text, self.cfg.format.formato_fecha)
+        # El diccionario declara «bro» en minuscula, que es como va en mitad de
+        # frase, y el modelo lo copia literal tambien al abrir el dictado.
+        text = literales.mayuscula_inicial(
+            text, [t for t, _a in (self.store.terminos(ctx.process)
+                                   if self.store else [])])
         out = text
         if self.cfg.output.trailing_space:
             out += " "

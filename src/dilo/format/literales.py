@@ -258,3 +258,32 @@ def aplicar(texto: str, reglas: Reglas | None) -> str:
     if not texto or reglas is None:
         return texto
     return reglas.rx.sub(reglas._sustituir, texto)
+
+
+def mayuscula_inicial(texto: str, terminos: list[str]) -> str:
+    """Repara la minúscula que arrastra un término del diccionario.
+
+    El diccionario declara la forma canónica del término («bro», en
+    minúscula porque es como se escribe en mitad de una frase), y el modelo
+    la copia tal cual, también cuando abre el dictado: «bro, te paso esto».
+    Medido, salía mal 2 de cada 6 veces, y ninguna redacción de la nota lo
+    arregló del todo — es copia literal, no una decisión de estilo.
+
+    Se toca ÚNICAMENTE cuando la primera palabra es uno de esos términos. No
+    es un «capitaliza siempre»: eso destrozaría un `npm install` dictado a
+    una terminal o un identificador de código.
+    """
+    if not texto or not terminos:
+        return texto
+    i = 0
+    while i < len(texto) and not texto[i].isalpha():
+        i += 1                      # saltar comillas o signos de apertura
+    if i >= len(texto) or not texto[i].islower():
+        return texto
+    fin = i
+    while fin < len(texto) and texto[fin].isalpha():
+        fin += 1
+    primera = texto[i:fin].lower()
+    if any(primera == t.strip().lower() for t in terminos if t.islower()):
+        return texto[:i] + texto[i].upper() + texto[i + 1:]
+    return texto

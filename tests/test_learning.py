@@ -114,6 +114,24 @@ def main():
           ("lunes", "martes") in manual, str(manual))
 
     store.stop()
+    # --- gramatica que NO debe aprenderse ---
+    # Los tres primeros salieron de la base real del usuario: el sistema los
+    # estaba anotando, y a la tercera aparicion habrian entrado al diccionario.
+    print()
+    for oido, correcto in [("steps", "step"), ("form", "forms"),
+                           ("revisa", "revises"), ("archivo", "archivos"),
+                           ("deberia", "deberian")]:
+        pares = corrections.extraer(f"tengo que ver el {oido} de la pagina",
+                                    f"Tengo que ver el {correcto} de la pagina.")
+        check(f"no aprende la flexion «{oido}» -> «{correcto}»",
+              (oido, correcto) not in pares, str(pares))
+    # Y que el filtro no se lleve por delante el vocabulario de verdad.
+    from dilo.learn.corrections import _solo_flexion
+    for oido, correcto in [("rauter", "OpenRouter"), ("Brow", "bro"),
+                           ("sink", "zinc"), ("postgres", "PostgreSQL")]:
+        check(f"sigue aprendiendo «{oido}» -> «{correcto}»",
+              not _solo_flexion(oido, correcto))
+
     print()
     if failures:
         print(f"  {len(failures)} fallas: {failures}\n")
