@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .. import log
 from ..config import project_root
+from ..format.literales import Abreviatura
 
 PLANTILLA = '''\
 # Diccionario personal de Dilo
@@ -68,6 +69,27 @@ suena = ["espanglish"]
 [[snippet]]
 digo = "mi correo"
 escribe = "tu.correo@ejemplo.com"
+
+
+# ABREVIATURAS: lo que dices entero y quieres escrito corto. Esto NO es el
+# diccionario de arriba. Un término arregla lo que el reconocedor oyó MAL y
+# hace falta criterio, así que cuesta una llamada de pulido (~600 ms). Una
+# abreviatura es una sustitución literal: se aplica siempre, aquí mismo, en
+# microsegundos y sin red.
+#
+#   [[abreviatura]]
+#   digo    = "por ejemplo"
+#   escribe = "p. ej."
+#
+# El punto final no se duplica ("etcétera." -> "etc."), la mayúscula se
+# traslada ("Etcétera" -> "Etc.") y la tilde es opcional al dictar.
+# `no_tras` desactiva la regla detrás de esas palabras: sirve para las que
+# también son sustantivo ("y así un largo etcétera" no se abrevia nunca).
+# Para apagar una regla de fábrica, decláralala con escribe = "".
+
+[[abreviatura]]
+digo    = "etcétera"
+escribe = "etc."
 '''
 
 
@@ -100,8 +122,8 @@ def crear_si_falta() -> Path:
     return p
 
 
-def cargar() -> tuple[list[Termino], list[Snippet], str]:
-    """Lee el TOML. Devuelve (términos, snippets, error).
+def cargar() -> tuple[list[Termino], list[Snippet], list[Abreviatura], str]:
+    """Lee el TOML. Devuelve (términos, snippets, abreviaturas, error).
 
     Un TOML mal formado no puede tumbar el dictado: se registra el error y se
     sigue sin diccionario.
@@ -112,7 +134,7 @@ def cargar() -> tuple[list[Termino], list[Snippet], str]:
     except Exception as exc:
         aviso = f"{type(exc).__name__}: {exc}"
         log.write(f"diccionario: {p.name} tiene un error — {aviso}")
-        return [], [], aviso
+        return [], [], [], aviso
 
     terminos = []
     for t in datos.get("termino", []):
@@ -130,7 +152,20 @@ def cargar() -> tuple[list[Termino], list[Snippet], str]:
         if digo and escribe:
             snippets.append(Snippet(digo, escribe))
 
-    return terminos, snippets, ""
+    # Las abreviaturas NO pasan por SQLite ni por el prompt: son sustitución
+    # literal local. Mantenerlas lejos de store.terminos() es lo que garantiza
+    # que no acaben forzando una llamada de pulido por la puerta de atrás.
+    abrevs = []
+    for a in datos.get("abreviatura", []):
+        digo = str(a.get("digo", "")).strip()
+        if digo:
+            abrevs.append(Abreviatura(
+                digo, str(a.get("escribe", "")).strip(),
+                tuple(str(p).strip() for p in a.get("no_tras", [])
+                      if str(p).strip()),
+            ))
+
+    return terminos, snippets, abrevs, ""
 
 
 def sincronizar(store, terminos: list[Termino], snippets: list[Snippet]) -> None:

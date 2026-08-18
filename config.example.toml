@@ -111,6 +111,11 @@ reasoning_effort = "low"
 # cobarde a proposito: ante muletillas, terminos del diccionario, falta de
 # apertura de interrogacion o texto largo, pule igual.
 saltar_si_limpio = true
+# Sustituciones literales locales, definidas en diccionario.toml como
+# [[abreviatura]]. Se aplican justo antes de escribir, en microsegundos y sin
+# llamada de red: "etcétera" -> "etc.". Meterlas como término del diccionario
+# costaria ~600 ms cada vez, porque los alias fuerzan el pulido.
+abreviaturas = true
 # Command Mode: decir «hazlo más corto» justo después de dictar reescribe el
 # bloque anterior en vez de escribir esa frase. La reescritura se pide ANTES de
 # borrar nada, así que si falla no se toca el texto que ya está en pantalla.

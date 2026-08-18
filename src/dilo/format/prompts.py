@@ -25,8 +25,8 @@ REGLAS
    mezcla español e inglés, mantén la mezcla tal cual: los términos técnicos en
    inglés se quedan en inglés («le hice deploy al endpoint» se queda así).
 2. Muletillas: elimina «eh», «este», «o sea», «pues», «como que», «digamos»,
-   «um», «uh», «like», «you know» cuando son relleno. Si aportan sentido, se
-   quedan.
+   «ya sabes», «y nada», «um», «uh», «like», «you know» cuando son relleno. Si
+   aportan sentido, se quedan.
 3. Autocorrecciones habladas: resuélvelas y deja solo la versión final.
    «mándalo el martes... no, perdón, el miércoles» -> «mándalo el miércoles».
 4. Repeticiones y tartamudeos: «quiero quiero decir» -> «quiero decir».

@@ -63,6 +63,18 @@ def main():
     check("el dato de Python llega hasta la pantalla",
           bool(datos.get("atajo_pintado")),
           f"el atajo se muestra como {datos.get('atajo_pintado')!r}")
+    check("las estadisticas cargan", "palabras" in str(datos.get("hero", "")),
+          str(datos.get("hero"))[:70])
+    check("la fila de metricas se dibuja", (datos.get("kpis") or 0) >= 4,
+          f"{datos.get('kpis')} fichas")
+    check("el grafico dibuja barras y eje",
+          (datos.get("barras") or 0) >= 1 and (datos.get("ejes") or 0) >= 3,
+          f"{datos.get('barras')} barras, {datos.get('ejes')} textos de eje")
+    check("una sola serie no lleva leyenda", datos.get("sin_leyenda") is True)
+
+    check("el historial muestra cuanto tardo cada dictado",
+          (datos.get("cols_hist") or 0) >= 5, f"{datos.get('cols_hist')} columnas")
+
     check("el diccionario se pinta en la tabla",
           (datos.get("filas_dicc") or 0) >= 1,
           f"{datos.get('filas_dicc')} filas")

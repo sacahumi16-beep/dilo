@@ -161,7 +161,7 @@ class Api:
 
     def diccionario(self) -> dict:
         try:
-            terminos, snippets, err = dictionary.cargar()
+            terminos, snippets, _abrevs, err = dictionary.cargar()
             return {
                 "terminos": [{"escribe": t.escribe, "suena": t.suena,
                               "app": t.app} for t in terminos],
@@ -240,7 +240,8 @@ class Api:
             conn.row_factory = sqlite3.Row
             filas = conn.execute(
                 """SELECT creado, app, crudo, final, palabras, audio_s,
-                          costo_asr, costo_pulido
+                          costo_asr, costo_pulido, t_total_ms, t_asr_ms,
+                          t_pulido_ms
                    FROM dictados ORDER BY id DESC LIMIT ?""", (limite,)
             ).fetchall()
             conn.close()
@@ -286,6 +287,105 @@ class Api:
                 "todo": suma(date(1970, 1, 1)),
             },
         }
+
+    # --- estadísticas -------------------------------------------------------
+
+    # Velocidad de tecleo con la que se compara. 40 palabras por minuto es la
+    # media de una persona que escribe con soltura pero sin ser mecanógrafa.
+    # Se declara en la interfaz para que el "tiempo ahorrado" no parezca magia.
+    PPM_TECLEANDO = 40
+
+    def estadisticas(self, dias: int = 14) -> dict:
+        if not ruta_db().exists():
+            return {"vacio": True}
+        try:
+            conn = sqlite3.connect(ruta_db())
+            conn.row_factory = sqlite3.Row
+
+            hoy = date.today()
+            desde = (hoy - timedelta(days=dias - 1)).isoformat()
+            por_dia = {
+                f["dia"]: dict(f)
+                for f in conn.execute(
+                    """SELECT substr(creado,1,10) AS dia, COUNT(*) AS dictados,
+                              SUM(palabras) AS palabras, SUM(audio_s) AS audio_s
+                       FROM dictados WHERE creado >= ? GROUP BY dia""",
+                    (desde,),
+                ).fetchall()
+            }
+            # Los días sin dictados también son dato: un hueco en la barra
+            # cuenta una historia que una lista de solo-días-activos esconde.
+            serie = []
+            for i in range(dias):
+                d = (hoy - timedelta(days=dias - 1 - i)).isoformat()
+                f = por_dia.get(d)
+                serie.append({
+                    "dia": d,
+                    "palabras": (f["palabras"] or 0) if f else 0,
+                    "dictados": (f["dictados"] or 0) if f else 0,
+                    "audio_s": (f["audio_s"] or 0.0) if f else 0.0,
+                })
+
+            def rango(desde_fecha):
+                f = conn.execute(
+                    """SELECT COUNT(*) n, COALESCE(SUM(palabras),0) pal,
+                              COALESCE(SUM(audio_s),0) aud,
+                              COALESCE(SUM(costo_asr)+SUM(costo_pulido),0) coste
+                       FROM dictados WHERE creado >= ?""",
+                    (desde_fecha.isoformat(),),
+                ).fetchone()
+                pal, aud = f["pal"], f["aud"]
+                # Hablando tardas `aud`; tecleando tardarías pal/PPM minutos.
+                ahorro = max(0.0, pal / self.PPM_TECLEANDO * 60 - aud)
+                return {
+                    "dictados": f["n"], "palabras": pal, "audio_s": aud,
+                    "coste": f["coste"], "ahorro_s": ahorro,
+                    "ppm_hablando": (pal / (aud / 60)) if aud > 20 else 0,
+                }
+
+            apps = [dict(f) for f in conn.execute(
+                """SELECT app, COUNT(*) dictados, SUM(palabras) palabras
+                   FROM dictados WHERE app <> '' GROUP BY app
+                   ORDER BY palabras DESC LIMIT 6""").fetchall()]
+
+            # Efectividad: cuánto trabajo hace de verdad cada pieza.
+            tot = conn.execute("SELECT COUNT(*) n FROM dictados WHERE crudo<>''").fetchone()["n"]
+            cambiados = conn.execute(
+                "SELECT COUNT(*) n FROM dictados WHERE crudo<>'' AND crudo<>final"
+            ).fetchone()["n"]
+            aprendidos = conn.execute(
+                "SELECT COUNT(*) n FROM terminos WHERE origen='aprendido'"
+            ).fetchone()["n"]
+            etapas = conn.execute(
+                """SELECT AVG(t_asr_ms) asr, AVG(t_pulido_ms) pul,
+                          AVG(t_encode_ms) cod, AVG(t_inyectar_ms) iny
+                   FROM dictados WHERE t_asr_ms > 0"""
+            ).fetchone()
+            # Los rangos se calculan ANTES de cerrar: `rango` usa `conn`, y
+            # evaluarlos dentro del dict de retorno los dejaba para despues.
+            rangos = {
+                "hoy": rango(hoy),
+                "semana": rango(hoy - timedelta(days=6)),
+                "mes": rango(hoy - timedelta(days=29)),
+                "todo": rango(date(1970, 1, 1)),
+            }
+            conn.close()
+
+            return {
+                "vacio": False,
+                "serie": serie,
+                **rangos,
+                "apps": apps,
+                "ppm_tecleando": self.PPM_TECLEANDO,
+                "efectividad": {
+                    "total": tot,
+                    "pulidos_con_cambio": cambiados,
+                    "terminos_aprendidos": aprendidos,
+                },
+                "etapas": {k: (etapas[k] or 0) for k in ("asr", "pul", "cod", "iny")},
+            }
+        except Exception as exc:
+            return {"vacio": True, "error": f"{type(exc).__name__}: {exc}"}
 
     # --- acciones -----------------------------------------------------------
 

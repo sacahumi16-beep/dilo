@@ -16,8 +16,12 @@ import re
 # Muletillas y arranques que el pulido siempre limpia. Si aparece una, hay
 # trabajo que hacer.
 _MULETILLAS = re.compile(
+    # "ya sabes" y "y nada" son el "you know" espanol y salian sin tocar en
+    # dictados reales del usuario. Anadirlas costo cero llamadas de mas: los
+    # dictados que las llevan ya se pulian por otro motivo.
     r"(?:^|\s)(?:eh+|em+|este|o\s+sea|osea|pues|digamos|como\s+que|"
-    r"bueno,?\s|um+|uh+|mmm+|aj[aá]|like|you\s+know|i\s+mean)\b",
+    r"bueno,?\s|um+|uh+|mmm+|aj[aá]|ya\s+sabes|y\s+nada|like|you\s+know|"
+    r"i\s+mean)\b",
     re.IGNORECASE,
 )
 
@@ -64,8 +68,11 @@ def necesita_pulido(texto: str, alias: list[str] | None = None,
     if ("?" in t and "¿" not in t) or ("!" in t and "¡" not in t):
         return True, "le falta la apertura de ¿ o ¡"
 
+    # Por palabra completa, no por subcadena: "Buro" casaba dentro de
+    # "burocracia" y "Brow" dentro de "brown", y cada falso positivo de estos
+    # es una llamada de red de ~600 ms en un dictado que ya estaba limpio.
     for a in (alias or []):
-        if a and a.lower() in t.lower():
+        if a and re.search(rf"(?<!\w){re.escape(a)}(?!\w)", t, re.IGNORECASE):
             return True, f"contiene «{a}», que el diccionario corrige"
 
     palabras = t.split()

@@ -82,6 +82,23 @@
      color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--border)}
   td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
   td.num{font-family:var(--mono);font-size:12.5px;white-space:nowrap;text-align:right}
+  /* --- estadisticas --- */
+  .hero{font-size:52px;font-weight:600;letter-spacing:-.03em;line-height:1;margin:2px 0 4px}
+  .hero small{display:block;font-size:13px;font-weight:400;color:var(--muted);
+              letter-spacing:0;margin-top:8px}
+  .grafico{position:relative;padding:6px 0 0}
+  .grafico svg{display:block;width:100%;height:210px;overflow:visible}
+  .gl{stroke:var(--border);stroke-width:1}            /* rejilla: hairline solida */
+  .ge{fill:var(--muted);font-size:11px}
+  .barra{fill:var(--accent);transition:opacity .12s}
+  .barra:hover,.barra:focus{opacity:.78;outline:none}
+  .tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .1s;
+       background:var(--panel2);border:1px solid var(--border);border-radius:7px;
+       padding:7px 10px;font-size:12.5px;white-space:nowrap;z-index:5;
+       box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  .tip b{font-size:15px;display:block}
+  .tip span{color:var(--muted)}
+  .nota{color:var(--muted);font-size:12px;margin-top:10px}
   .metricas{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:8px}
   .metrica{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:15px}
   .metrica b{display:block;font-size:23px;font-weight:600;letter-spacing:-.02em}
@@ -106,6 +123,7 @@
   <button data-t="inicio" class="on">Inicio</button>
   <button data-t="dictado">Dictado</button>
   <button data-t="diccionario">Diccionario</button>
+  <button data-t="estadisticas">Estadísticas</button>
   <button data-t="historial">Historial</button>
   <button data-t="gasto">Gasto</button>
   <div class="estado" id="estado">comprobando…</div>
@@ -222,13 +240,46 @@
       aparecerá aquí.</div></div>
   </section>
 
+  <!-- ESTADISTICAS -->
+  <section id="estadisticas">
+    <h1>Estadísticas</h1>
+    <p class="sub">Cuánto dictas y cuánto te ahorra.</p>
+    <div id="estVacio" class="vacio" style="display:none">
+      Todavía no hay datos. Dicta unas cuantas veces y vuelve.
+    </div>
+    <div id="estCuerpo" style="display:none">
+      <div class="card">
+        <div class="hero" id="heroPal">—<small id="heroSub"></small></div>
+      </div>
+      <h2>Esta semana</h2>
+      <div class="metricas" id="estKpi"></div>
+      <h2>Palabras por día</h2>
+      <div class="card">
+        <div class="grafico">
+          <svg id="svgDias" viewBox="0 0 720 210" preserveAspectRatio="none"
+               role="img" aria-label="Palabras dictadas por día"></svg>
+          <div class="tip" id="tipDias"></div>
+        </div>
+        <p class="nota" id="notaDias"></p>
+      </div>
+      <h2>Dónde dictas</h2>
+      <div class="card"><div class="scroll"><table>
+        <thead><tr><th>Aplicación</th><th class="num">Dictados</th>
+        <th class="num">Palabras</th></tr></thead>
+        <tbody id="tbApps"></tbody></table></div></div>
+      <h2>Qué tan bien funciona</h2>
+      <div class="card" id="efectividad"></div>
+    </div>
+  </section>
+
   <!-- HISTORIAL -->
   <section id="historial">
     <h1>Historial</h1>
     <p class="sub">Lo que has dictado. Nunca se guarda el audio, solo el texto.</p>
     <div class="card"><div class="scroll"><table>
       <thead><tr><th style="width:118px">Cuándo</th><th style="width:110px">Dónde</th>
-      <th>Texto</th><th style="width:60px">Pal.</th></tr></thead>
+      <th>Texto</th><th style="width:60px">Pal.</th>
+      <th style="width:78px" title="Desde que sueltas la tecla hasta que aparece el texto">Tardó</th></tr></thead>
       <tbody id="tbHist"></tbody></table></div></div>
   </section>
 
@@ -287,6 +338,7 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("section").forEach(x=>x.classList.remove("on"));
   b.classList.add("on");
   document.getElementById(b.dataset.t).classList.add("on");
+  if(b.dataset.t==="estadisticas") cargarEstadisticas();
   if(b.dataset.t==="historial") cargarHistorial();
   if(b.dataset.t==="gasto") cargarGasto();
 });
@@ -382,16 +434,160 @@ async function cargarDiccionario(){
   }
 }
 
+// ---------- estadisticas ----------
+const nf = new Intl.NumberFormat("es");
+
+function dur(seg){
+  if(seg < 60) return Math.round(seg)+" s";
+  if(seg < 3600) return Math.round(seg/60)+" min";
+  const h=Math.floor(seg/3600), m=Math.round((seg%3600)/60);
+  return h+" h"+(m?" "+m+" min":"");
+}
+
+// Barra con el extremo superior redondeado y la base recta: la base es el cero
+// y no debe curvarse, o parece que el dato flota.
+function pathBarra(x, y, w, h, r){
+  r = Math.min(r, w/2, h);
+  return `M${x},${y+h} L${x},${y+r} Q${x},${y} ${x+r},${y} `
+       + `L${x+w-r},${y} Q${x+w},${y} ${x+w},${y+r} L${x+w},${y+h} Z`;
+}
+
+function dibujarDias(serie){
+  const svg = document.getElementById("svgDias");
+  const tip = document.getElementById("tipDias");
+  svg.innerHTML = "";
+  const W=720, H=210, TOP=14, BASE=168, IZQ=44, DER=8;
+  const max = Math.max(1, ...serie.map(d=>d.palabras));
+  // Techo redondeado hacia arriba: una rejilla en 137 no la lee nadie.
+  const paso = Math.pow(10, Math.floor(Math.log10(max)));
+  const techo = Math.ceil(max/paso)*paso || 1;
+  const ns = "http://www.w3.org/2000/svg";
+  const add = (t,a) => { const e=document.createElementNS(ns,t);
+                         for(const k in a) e.setAttribute(k,a[k]); svg.appendChild(e); return e; };
+
+  // Rejilla: hairline solida, un paso por debajo de la superficie.
+  for(let i=0;i<=2;i++){
+    const v = techo*i/2, y = BASE - (BASE-TOP)*(i/2);
+    add("line",{x1:IZQ,y1:y,x2:W-DER,y2:y,class:"gl"});
+    const t = add("text",{x:IZQ-8,y:y+4,class:"ge","text-anchor":"end"});
+    t.textContent = nf.format(Math.round(v));
+  }
+
+  const banda = (W-DER-IZQ)/serie.length;
+  const ancho = Math.min(24, banda-2);          // tope 24px y 2px de aire
+  const iMax = serie.reduce((m,d,i)=>d.palabras>serie[m].palabras?i:m,0);
+
+  serie.forEach((d,i)=>{
+    const x = IZQ + banda*i + (banda-ancho)/2;
+    const h = d.palabras ? Math.max(2,(BASE-TOP)*(d.palabras/techo)) : 0;
+    if(h>0){
+      const b = add("path",{d:pathBarra(x,BASE-h,ancho,h,4),class:"barra",
+                            tabindex:"0",role:"listitem"});
+      const mostrar = () => {
+        // textContent y no innerHTML: la fecha viene de la base de datos.
+        tip.textContent = "";
+        const n=document.createElement("b"); n.textContent=nf.format(d.palabras)+" palabras";
+        const s2=document.createElement("span");
+        s2.textContent = new Date(d.dia+"T00:00").toLocaleDateString("es",
+                          {weekday:"long", day:"numeric", month:"short"})
+                          + ` · ${d.dictados} dictado${d.dictados===1?"":"s"}`;
+        tip.appendChild(n); tip.appendChild(s2);
+        const caja = svg.getBoundingClientRect();
+        const px = caja.width*(x+ancho/2)/W;
+        tip.style.left = Math.max(4, Math.min(caja.width-150, px-70))+"px";
+        tip.style.top  = Math.max(0, caja.height*(BASE-h)/H - 52)+"px";
+        tip.style.opacity = 1;
+      };
+      b.addEventListener("pointerenter", mostrar);
+      b.addEventListener("focus", mostrar);
+      b.addEventListener("pointerleave", ()=>tip.style.opacity=0);
+      b.addEventListener("blur", ()=>tip.style.opacity=0);
+      // Etiqueta directa SOLO en el maximo: una cifra sobre cada barra no la lee nadie.
+      if(i===iMax && d.palabras){
+        const l = add("text",{x:x+ancho/2,y:BASE-h-7,class:"ge","text-anchor":"middle"});
+        l.setAttribute("style","fill:var(--text);font-weight:600");
+        l.textContent = nf.format(d.palabras);
+      }
+    }
+    // Eje X: un dia de cada dos, para que no se pisen.
+    if(serie.length<=10 || i%2===0 || i===serie.length-1){
+      const e = add("text",{x:x+ancho/2,y:BASE+18,class:"ge","text-anchor":"middle"});
+      e.textContent = d.dia.slice(8)+"/"+d.dia.slice(5,7);
+    }
+  });
+}
+
+async function cargarEstadisticas(){
+  const e = await window.pywebview.api.estadisticas(14);
+  const vacio = document.getElementById("estVacio");
+  const cuerpo = document.getElementById("estCuerpo");
+  if(e.vacio || !e.serie){
+    vacio.style.display=""; cuerpo.style.display="none";
+    if(e.error) msg(e.error,"mal");
+    return;
+  }
+  vacio.style.display="none"; cuerpo.style.display="";
+
+  document.getElementById("heroPal").childNodes[0].nodeValue =
+    nf.format(e.semana.palabras)+" ";
+  document.getElementById("heroSub").textContent =
+    `palabras dictadas esta semana · ${e.semana.dictados} dictados · `
+    + `${dur(e.semana.audio_s)} hablando`;
+
+  const caja=(v,et)=>`<div class="metrica"><b>${v}</b><span>${et}</span></div>`;
+  document.getElementById("estKpi").innerHTML =
+    caja(dur(e.semana.ahorro_s), "tiempo ahorrado")
+    + caja(e.semana.ppm_hablando?Math.round(e.semana.ppm_hablando):"—", "palabras/min hablando")
+    + caja(nf.format(e.mes.palabras), "palabras en 30 días")
+    + caja("$"+e.mes.coste.toFixed(4), "coste en 30 días");
+
+  dibujarDias(e.serie);
+  document.getElementById("notaDias").textContent =
+    `El tiempo ahorrado compara tu ritmo hablando con teclear a `
+    + `${e.ppm_tecleando} palabras por minuto.`;
+
+  const tb=document.getElementById("tbApps");
+  tb.innerHTML="";
+  (e.apps||[]).forEach(a=>{
+    const tr=document.createElement("tr");
+    const td1=document.createElement("td");
+    td1.textContent=(a.app||"").replace(".exe","");   // nombre de proceso: sin innerHTML
+    const td2=document.createElement("td"); td2.className="num"; td2.textContent=a.dictados;
+    const td3=document.createElement("td"); td3.className="num"; td3.textContent=nf.format(a.palabras||0);
+    tr.append(td1,td2,td3); tb.appendChild(tr);
+  });
+
+  const ef=e.efectividad, et=e.etapas;
+  const pct = ef.total ? Math.round(ef.pulidos_con_cambio/ef.total*100) : 0;
+  document.getElementById("efectividad").innerHTML = `
+    <div class="fila"><div class="et"><b>El pulido cambió algo en ${pct}% de los dictados</b>
+      <span>En el resto el texto ya venía limpio, y ahora se salta esa llamada
+      para no gastar ~860 ms en no cambiar nada</span></div></div>
+    <div class="fila"><div class="et"><b>${ef.terminos_aprendidos} términos aprendidos solos</b>
+      <span>Corregidos tres veces por el pulido y promovidos al diccionario</span></div></div>
+    <div class="fila"><div class="et"><b>Dónde se va el tiempo</b>
+      <span>ASR ${Math.round(et.asr)} ms · pulido ${Math.round(et.pul)} ms ·
+      codificar ${Math.round(et.cod)} ms · inyectar ${Math.round(et.iny)} ms</span></div></div>`;
+}
+
 async function cargarHistorial(){
   const h = await window.pywebview.api.historial(60);
   const tb=document.getElementById("tbHist");
-  if(!h.length){ tb.innerHTML=`<tr><td colspan="4" class="vacio">Todavía no has dictado nada.</td></tr>`; return; }
+  if(!h.length){ tb.innerHTML=`<tr><td colspan="5" class="vacio">Todavía no has dictado nada.</td></tr>`; return; }
   tb.innerHTML = h.map(d=>{
     const t=(d.creado||"").replace("T"," ").slice(5,16);
     const app=(d.app||"").replace(".exe","");
+    // Los dictados anteriores a la version que mide tiempos no los tienen.
+    // Mejor un guion que un "0,0 s" mentiroso.
+    const ms=d.t_total_ms||0;
+    const tardo = ms ? (ms/1000).toFixed(1).replace(".",",")+" s" : "—";
+    const detalle = ms
+      ? `ASR ${Math.round(d.t_asr_ms||0)} ms · pulido ${Math.round(d.t_pulido_ms||0)} ms`
+      : "sin medir";
     return `<tr><td class="num" style="text-align:left">${t}</td><td>${app}</td>
             <td>${(d.final||"").replace(/</g,"&lt;")}</td>
-            <td class="num">${d.palabras||0}</td></tr>`;
+            <td class="num">${d.palabras||0}</td>
+            <td class="num" title="${detalle}">${tardo}</td></tr>`;
   }).join("");
 }
 

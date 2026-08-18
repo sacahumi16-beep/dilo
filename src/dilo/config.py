@@ -100,6 +100,9 @@ class FormatConfig:
     # El filtro es cobarde: ante cualquier senal (muletillas, terminos del
     # diccionario, falta de apertura de interrogacion, texto largo) pule igual.
     saltar_si_limpio: bool = True
+    # Abreviaturas literales: sustitución local, sin red, justo antes de
+    # inyectar. Ver format/literales.py.
+    abreviaturas: bool = True
 
 
 @dataclass

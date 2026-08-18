@@ -25,7 +25,7 @@ from . import log, media
 from .config import Config, load_config, project_root
 from .context import window
 from .hotkeys import Event, HotkeyEvent, HotkeyListener, pretty
-from .format import commands
+from .format import commands, literales
 from .format.gate import necesita_pulido
 from .format.pipeline import Formatter
 from .learn import corrections, dictionary, style
@@ -145,6 +145,8 @@ class Dilo:
         self._segments: queue.Queue = queue.Queue()
         self._segment_worker: threading.Thread | None = None
         self._ultimo = commands.Ultimo()
+        # Se compilan al arrancar, en start(). None = no sustituir nada.
+        self._abreviaturas = None
         # Audio de dictados que no se pudieron procesar. En memoria y
         # acotado: nunca toca el disco.
         self._trastero: deque = deque(maxlen=3)
@@ -188,14 +190,18 @@ class Dilo:
             if self.store.error:
                 print(f"  (historial desactivado: {self.store.error})")
                 self.store = None
-            else:
-                terminos, snips, err = dictionary.cargar()
-                if err:
-                    print(f"  (diccionario.toml tiene un error: {err})")
-                else:
-                    dictionary.sincronizar(self.store, terminos, snips)
-                    print(f"  Diccionario: {len(terminos)} términos, "
-                          f"{len(snips)} snippets")
+
+        # El diccionario se lee siempre, haya historial o no: las abreviaturas
+        # son sustitución local y no dependen de SQLite para nada.
+        terminos, snips, abrevs, err = dictionary.cargar()
+        if err:
+            print(f"  (diccionario.toml tiene un error: {err})")
+        elif self.store is not None:
+            dictionary.sincronizar(self.store, terminos, snips)
+            print(f"  Diccionario: {len(terminos)} términos, "
+                  f"{len(snips)} snippets")
+        if self.cfg.format.abreviaturas:
+            self._abreviaturas = literales.compilar(abrevs, aviso=log.write)
         self.media.start()
         if self.tray is not None:
             self.tray.start()
@@ -408,11 +414,14 @@ class Dilo:
                     if actual == anterior:
                         continue
                     anterior = actual
-                    terminos, snips, err = dictionary.cargar()
+                    terminos, snips, abrevs, err = dictionary.cargar()
                     if err:
                         log.write(f"diccionario recargado con error: {err}")
                         continue
                     dictionary.sincronizar(self.store, terminos, snips)
+                    if self.cfg.format.abreviaturas:
+                        self._abreviaturas = literales.compilar(
+                            abrevs, aviso=log.write)
                     log.write(f"diccionario recargado en caliente: "
                               f"{len(terminos)} términos, {len(snips)} snippets")
                     if self.cfg.ui.verbose:
@@ -812,6 +821,11 @@ class Dilo:
 
         ms_pulido = (time.perf_counter() - t_pul) * 1000 if polish is not None else 0.0
 
+        # Sustituciones literales del usuario («etcétera» -> «etc.»). Van
+        # aquí, en local y en microsegundos, para no pagar una llamada de
+        # red por un reemplazo que no admite excepciones.
+        texto_llm = text
+        text = literales.aplicar(text, self._abreviaturas)
         out = text
         if self.cfg.output.trailing_space:
             out += " "
@@ -839,7 +853,10 @@ class Dilo:
               f"· ${cost_total:.5f}")
 
         if self.store is not None:
-            self._aprender(result.text, text, ctx.process)
+            # El texto ANTERIOR a la sustitución local: si _aprender viera
+            # «etc.» creería que lo corrigió el pulido y acabaría metiendo
+            # un término al diccionario, que sí fuerza llamada de red.
+            self._aprender(result.text, texto_llm, ctx.process)
             self.store.guardar_dictado(Dictado(
                 crudo=result.text,
                 final=text,

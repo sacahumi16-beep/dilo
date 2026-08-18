@@ -61,6 +61,18 @@ def main():
     check("sin diccionario, ese mismo texto se saltaria", not hace,
           "por eso el diccionario tiene que llegar hasta el filtro")
 
+    # Los alias se comparaban como subcadena: "Buro" casaba dentro de
+    # "burocracia" y cada falso positivo cuesta una llamada de red.
+    hace, _ = necesita_pulido("Hay mucha burocracia en ese trámite.", ["Buro"])
+    check("un alias dentro de otra palabra NO dispara", not hace)
+    hace, motivo = necesita_pulido("Buro, mira esto.", ["Buro"])
+    check("pero como palabra suelta sí", hace, motivo)
+
+    # Muletillas españolas que faltaban en la lista.
+    for t in ["Ya sabes todas las instrucciones.", "Y nada, eso es todo."]:
+        hace, motivo = necesita_pulido(t)
+        check(f"pule: {t!r}", hace, motivo)
+
     print()
     if failures:
         print(f"  {len(failures)} fallas: {failures}\n")
