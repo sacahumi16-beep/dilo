@@ -103,6 +103,10 @@ class FormatConfig:
     # Abreviaturas literales: sustitución local, sin red, justo antes de
     # inyectar. Ver format/literales.py.
     abreviaturas: bool = True
+    # Fechas dictadas en palabras -> cifras. Se hace en local porque el pulido
+    # convierte el espanol pero NUNCA el ingles (probadas tres redacciones).
+    fechas: bool = True
+    formato_fecha: str = "dd/mm/aaaa"
 
 
 @dataclass

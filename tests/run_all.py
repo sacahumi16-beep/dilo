@@ -27,6 +27,7 @@ TESTS = [
     ("test_asr_fallback.py", "reintento y fallback del ASR", False),
     ("test_gate.py", "filtro de pulido innecesario", False),
     ("test_literales.py", "abreviaturas locales sin red", False),
+    ("test_fechas.py", "fechas en palabras a cifras", False),
     ("test_formatter.py", "etapa de pulido con LLM", False),
     ("test_dictionary.py", "diccionario personal y snippets", False),
     ("test_learning.py", "correcciones aprendidas", False),

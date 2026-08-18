@@ -25,7 +25,7 @@ from . import log, media
 from .config import Config, load_config, project_root
 from .context import window
 from .hotkeys import Event, HotkeyEvent, HotkeyListener, pretty
-from .format import commands, literales
+from .format import commands, fechas as fmt_fechas, literales
 from .format.gate import necesita_pulido
 from .format.pipeline import Formatter
 from .learn import corrections, dictionary, style
@@ -838,6 +838,8 @@ class Dilo:
         # red por un reemplazo que no admite excepciones.
         texto_llm = text
         text = literales.aplicar(text, self._abreviaturas)
+        if self.cfg.format.fechas:
+            text = fmt_fechas.aplicar(text, self.cfg.format.formato_fecha)
         out = text
         if self.cfg.output.trailing_space:
             out += " "

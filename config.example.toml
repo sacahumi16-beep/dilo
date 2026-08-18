@@ -116,6 +116,14 @@ saltar_si_limpio = true
 # llamada de red: "etcétera" -> "etc.". Meterlas como término del diccionario
 # costaria ~600 ms cada vez, porque los alias fuerzan el pulido.
 abreviaturas = true
+# Fechas dictadas en palabras pasan a cifras: "dieciocho de agosto de dos mil
+# veintiseis" y "eighteen of August of two thousand twenty-six" quedan los dos
+# en 18/08/2026. Va en local (20 us) y no por el pulido porque el modelo
+# convierte el espanol pero se niega a tocar el ingles: la regla que le prohibe
+# cambiar el idioma del original pesa mas que cualquier instruccion anadida.
+fechas = true
+# "dd/mm/aaaa" o "mm/dd/aaaa".
+formato_fecha = "dd/mm/aaaa"
 # Command Mode: decir «hazlo más corto» justo después de dictar reescribe el
 # bloque anterior en vez de escribir esa frase. La reescritura se pide ANTES de
 # borrar nada, así que si falla no se toca el texto que ya está en pantalla.
