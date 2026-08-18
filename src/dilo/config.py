@@ -3,14 +3,50 @@
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 
-def project_root() -> Path:
-    # src/dilo/config.py -> src/dilo -> src -> raíz
+def empaquetado() -> bool:
+    """¿Estamos dentro de un .exe de PyInstaller?"""
+    return getattr(sys, "frozen", False)
+
+
+def carpeta_programa() -> Path:
+    """Donde viven los archivos que SOLO se leen (app.html, plantillas).
+
+    Empaquetado, PyInstaller los descomprime en una carpeta temporal que
+    borra al salir. Escribir ahí es perder los datos en cada arranque.
+    """
+    if empaquetado():
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     return Path(__file__).resolve().parents[2]
+
+
+def carpeta_datos() -> Path:
+    """Donde viven config.toml, diccionario.toml, dilo.db y el registro.
+
+    En desarrollo es la raíz del repo, que es lo que ha sido siempre y lo que
+    esperan los .bat. Empaquetado es la carpeta Dilo dentro de APPDATA, porque
+    Archivos de programa es de solo lectura para quien ejecuta el programa.
+    """
+    if empaquetado():
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+        carpeta = base / "Dilo"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        return carpeta
+    return Path(__file__).resolve().parents[2]
+
+
+def project_root() -> Path:
+    """Alias histórico de carpeta_datos().
+
+    Se mantiene porque lo llaman doce sitios y renombrarlos de golpe es
+    justo el tipo de cambio que rompe algo en silencio.
+    """
+    return carpeta_datos()
 
 
 def load_dotenv(path: Path | None = None) -> None:

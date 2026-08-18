@@ -27,11 +27,16 @@ import tomllib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from ..config import load_config, project_root
+from ..config import carpeta_programa, empaquetado, load_config, project_root
 from ..learn import dictionary
 from ..store.db import ruta_db
 
-HTML = Path(__file__).parent / "app.html"
+# Empaquetado, app.html viaja dentro del .exe y se descomprime en la carpeta
+# temporal de PyInstaller; en desarrollo esta al lado de este archivo.
+if empaquetado():
+    HTML = carpeta_programa() / "dilo" / "ui" / "app.html"
+else:
+    HTML = Path(__file__).parent / "app.html"
 
 
 def _leer_toml_crudo() -> str:

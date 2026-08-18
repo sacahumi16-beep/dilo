@@ -19,3 +19,7 @@ dilo.db-shm
 # Diccionario del usuario: sus terminos y sus datos personales.
 # La plantilla vive en src/dilo/learn/dictionary.py, no aqui.
 diccionario.toml
+
+# Salida del empaquetado
+empaquetar/build/
+empaquetar/dist/

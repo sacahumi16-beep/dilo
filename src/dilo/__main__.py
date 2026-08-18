@@ -22,7 +22,7 @@ from .audio.capture import (
 from .audio.encode import has_speech, looks_hallucinated
 from .audio.vad import Segmenter
 from . import log, media
-from .config import Config, load_config, project_root
+from .config import Config, empaquetado, load_config, project_root
 from .context import window
 from .hotkeys import Event, HotkeyEvent, HotkeyListener, pretty
 from .format import commands, fechas as fmt_fechas, literales
@@ -53,6 +53,23 @@ def _lanzar_bat(nombre: str) -> None:
                          cwd=str(project_root()))
     except Exception as exc:
         log.write(f"no pude lanzar {nombre}: {exc}")
+
+
+def _abrir_ajustes() -> None:
+    """La ventana de ajustes, esté o no empaquetado.
+
+    Empaquetado no hay .bat que lanzar ni intérprete suelto: se relanza el
+    propio .exe con una bandera. En desarrollo se sigue usando el .bat, que es
+    lo que ya funcionaba y lo que el usuario tiene en el escritorio.
+    """
+    import subprocess
+    if empaquetado():
+        try:
+            subprocess.Popen([sys.executable, "--ajustes"])
+        except Exception as exc:
+            log.write(f"no pude abrir los ajustes: {exc}")
+        return
+    _lanzar_bat("Ajustes.bat")
 
 
 def beep(kind: str, enabled: bool) -> None:
@@ -154,7 +171,7 @@ class Dilo:
         self.tray = Tray(
             titulo="Dilo · listo para dictar",
             acciones={
-                "Ajustes": lambda: _lanzar_bat("Ajustes.bat"),
+                "Ajustes": _abrir_ajustes,
                 "Reintentar lo último que falló": self._reintentar_ultimo,
                 "Editar diccionario": lambda: _abrir(project_root() / "diccionario.toml"),
                 "Ver gasto": lambda: _lanzar_bat("Ver gasto.bat"),
@@ -1053,7 +1070,15 @@ def main() -> int:
         help="Muestra los eventos del hotkey en vivo, sin audio ni red",
     )
     parser.add_argument("--model", help="Sobrescribe el modelo STT de la config")
+    parser.add_argument(
+        "--ajustes", action="store_true",
+        help="Abre solo la ventana de ajustes (lo usa el icono de la bandeja)",
+    )
     args = parser.parse_args()
+
+    if args.ajustes:
+        from .ui.settings import main as ajustes_main
+        return ajustes_main()
 
     if args.list_devices:
         print(list_devices())
@@ -1093,6 +1118,14 @@ def main() -> int:
         cfg.openrouter.stt_model = args.model
 
     if not cfg.openrouter.api_key:
+        # Empaquetado no hay consola donde leer nada: un mensaje a stderr es un
+        # doble clic que no hace absolutamente nada. Se abre la ventana de
+        # ajustes, que ya tiene el campo para pegar la clave. Es además el
+        # primer arranque de cualquiera que instale Dilo.
+        if empaquetado():
+            log.write("sin clave de API: abro los ajustes")
+            from .ui.settings import main as ajustes_main
+            return ajustes_main()
         print(
             "Falta OPENROUTER_API_KEY.\n"
             "Crea un archivo .env en la raíz del proyecto con:\n"
