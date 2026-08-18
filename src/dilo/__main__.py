@@ -26,6 +26,7 @@ from .config import Config, load_config, project_root
 from .context import window
 from .hotkeys import Event, HotkeyEvent, HotkeyListener, pretty
 from .format import commands
+from .format.gate import necesita_pulido
 from .format.pipeline import Formatter
 from .learn import corrections, dictionary, style
 from .output.inject import TextInjector
@@ -628,6 +629,13 @@ class Dilo:
             self.orb.set_state("error", hold_s=2.0)
             self._tray_state("error")
             return
+        # Mientras hablas, se toca la conexión con OpenRouter. Cuesta un GET
+        # diminuto y descarta el socket rancio ANTES de que importe: el pico de
+        # 30 s que se midió en producción llegó justo tras 15 minutos de
+        # inactividad, la firma de una conexión keep-alive medio cerrada.
+        # Va en un hilo aparte: nada puede retrasar el inicio de la grabación.
+        threading.Thread(target=self.asr.warm, daemon=True).start()
+
         log.write(f"grabando · micrófono {'reutilizado' if not opened_ms else f'abierto en {opened_ms:.0f} ms'}")
         self._t_start = self.capture.now()
         self.listener.recording = True
@@ -769,7 +777,23 @@ class Dilo:
             # pulido le queda menos. Su fallback es gratis (el texto crudo),
             # así que esperarlo mucho no se justifica nunca.
             self.formatter.timeout_s = min(2.5, max(1.2, 6.0 - (time.perf_counter() - t0)))
-            with log.Timer("pulir"):
+            # ¿Hace falta pulir, o el transcript ya viene limpio?
+            hace_falta, motivo = (True, "")
+            if self.cfg.format.saltar_si_limpio:
+                alias = [a for _t, al in (self.store.terminos(ctx.process)
+                                          if self.store else [])
+                         for a in al if not a.startswith("NOTA:")]
+                hace_falta, motivo = necesita_pulido(result.text, alias)
+
+            t_pul = time.perf_counter()
+            if not hace_falta:
+                log.write(f"pulido omitido: {motivo}")
+                if self.cfg.ui.verbose:
+                    print(f"  · pulido omitido ({motivo})")
+                polish = None
+                text = result.text
+            else:
+              with log.Timer("pulir"):
                 polish = self.formatter.format(
                     result.text,
                     process=ctx.process,
@@ -780,15 +804,20 @@ class Dilo:
                                 if self.store else ""),
                     continua=continua,
                 )
-            if polish.fell_back:
+              text = polish.text
+            if polish is not None and polish.fell_back:
                 # Nunca se pierde lo dictado: si el pulido falla, va el crudo.
                 log.write(f"pulido descartado ({polish.fell_back}), uso el crudo")
-            text = polish.text
+                text = polish.text
+
+        ms_pulido = (time.perf_counter() - t_pul) * 1000 if polish is not None else 0.0
 
         out = text
         if self.cfg.output.trailing_space:
             out += " "
+        t_iny = time.perf_counter()
         self.injector.inject(out)
+        ms_inyectar = (time.perf_counter() - t_iny) * 1000
         self._ultimo.guardar(text, ctx.process)
         log.write(f'inyectado en {ctx.app or "?"}: "{text[:80]}"')
         self.orb.set_state("done", hold_s=0.8)
@@ -822,6 +851,14 @@ class Dilo:
                 costo_asr=result.cost_usd or 0.0,
                 costo_pulido=(polish.cost_usd or 0.0) if polish else 0.0,
                 latencia_s=total,
+                t_encode_ms=result.encode_ms,
+                t_asr_ms=result.latency_s * 1000 - result.encode_ms,
+                t_pulido_ms=ms_pulido,
+                t_inyectar_ms=ms_inyectar,
+                # Lo que no cae en ninguna etapa: filtros, diccionario,
+                # contexto. Si crece, es que algo local se esta comiendo tiempo.
+                t_otros_ms=max(0.0, total * 1000 - result.latency_s * 1000
+                               - ms_pulido - ms_inyectar),
             ))
 
 

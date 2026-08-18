@@ -25,6 +25,7 @@ TESTS = [
     ("test_capture_wasapi.py", "micrófono por WASAPI", True),
     ("test_capture_stress.py", "carrera abrir/cerrar el micrófono", True),
     ("test_asr_fallback.py", "reintento y fallback del ASR", False),
+    ("test_gate.py", "filtro de pulido innecesario", False),
     ("test_formatter.py", "etapa de pulido con LLM", False),
     ("test_dictionary.py", "diccionario personal y snippets", False),
     ("test_learning.py", "correcciones aprendidas", False),

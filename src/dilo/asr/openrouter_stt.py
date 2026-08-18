@@ -96,9 +96,13 @@ class OpenRouterSTT:
         return min(12.0, max(5.0, 4.0 + 0.2 * audio_s))
 
     def transcribe(self, samples: np.ndarray, sample_rate: int) -> Transcript:
+        t0 = time.perf_counter()
         audio, ext, mime = encode(samples, sample_rate, self.codec)
+        encode_ms = (time.perf_counter() - t0) * 1000
         segundos = len(samples) / sample_rate if sample_rate else 0.0
-        return self.transcribe_bytes(audio, ext, mime, plazo_s=self.plazo(segundos))
+        r = self.transcribe_bytes(audio, ext, mime, plazo_s=self.plazo(segundos))
+        r.encode_ms = encode_ms
+        return r
 
     def transcribe_bytes(self, audio: bytes, ext: str, mime: str,
                          plazo_s: float | None = None) -> Transcript:

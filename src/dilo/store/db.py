@@ -26,7 +26,7 @@ from pathlib import Path
 from .. import log
 from ..config import project_root
 
-ESQUEMA_VERSION = 1
+ESQUEMA_VERSION = 2
 
 _MIGRACIONES = {
     1: """
@@ -87,6 +87,16 @@ _MIGRACIONES = {
         generada  TEXT NOT NULL
     );
     """,
+    2: """
+    -- Desglose por etapa. Sin esto solo se guardaba la latencia total, y no
+    -- habia forma de saber si el tiempo se iba en el ASR, en el pulido, en
+    -- codificar el audio o en pegar el texto: cada ajuste era una conjetura.
+    ALTER TABLE dictados ADD COLUMN t_encode_ms   REAL NOT NULL DEFAULT 0;
+    ALTER TABLE dictados ADD COLUMN t_asr_ms      REAL NOT NULL DEFAULT 0;
+    ALTER TABLE dictados ADD COLUMN t_pulido_ms   REAL NOT NULL DEFAULT 0;
+    ALTER TABLE dictados ADD COLUMN t_inyectar_ms REAL NOT NULL DEFAULT 0;
+    ALTER TABLE dictados ADD COLUMN t_otros_ms    REAL NOT NULL DEFAULT 0;
+    """,
 }
 
 
@@ -102,6 +112,11 @@ class Dictado:
     costo_asr: float = 0.0
     costo_pulido: float = 0.0
     latencia_s: float = 0.0
+    t_encode_ms: float = 0.0
+    t_asr_ms: float = 0.0
+    t_pulido_ms: float = 0.0
+    t_inyectar_ms: float = 0.0
+    t_otros_ms: float = 0.0
 
 
 def ruta_db() -> Path:
@@ -187,12 +202,14 @@ class Store:
         conn.execute(
             """INSERT INTO dictados
                (creado, app, titulo, crudo, final, palabras, audio_s,
-                modelo_asr, modelo_pulido, costo_asr, costo_pulido, latencia_s)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                modelo_asr, modelo_pulido, costo_asr, costo_pulido, latencia_s,
+                t_encode_ms, t_asr_ms, t_pulido_ms, t_inyectar_ms, t_otros_ms)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (datetime.now().isoformat(timespec="seconds"), d.app, d.titulo,
              d.crudo, d.final, len(d.final.split()), d.audio_s,
              d.modelo_asr, d.modelo_pulido, d.costo_asr, d.costo_pulido,
-             d.latencia_s),
+             d.latencia_s, d.t_encode_ms, d.t_asr_ms, d.t_pulido_ms,
+             d.t_inyectar_ms, d.t_otros_ms),
         )
         conn.commit()
 

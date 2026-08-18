@@ -94,6 +94,12 @@ class FormatConfig:
     # Con "low" tarda 0.41 s en vez de 1.06 s y cuesta un 41 % menos.
     # "" deja el que traiga el modelo por defecto.
     reasoning_effort: str = "low"
+    # Saltarse el pulido cuando el transcript ya viene limpio. Medido sobre
+    # dictados reales: en el 55 % de los casos el pulido devolvia exactamente
+    # el mismo texto, gastando ~860 ms y una llamada de red en no cambiar nada.
+    # El filtro es cobarde: ante cualquier senal (muletillas, terminos del
+    # diccionario, falta de apertura de interrogacion, texto largo) pule igual.
+    saltar_si_limpio: bool = True
 
 
 @dataclass

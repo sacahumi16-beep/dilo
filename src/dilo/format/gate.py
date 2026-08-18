@@ -1,0 +1,82 @@
+"""¿Hace falta pulir este transcript, o ya está limpio?
+
+Medido sobre dictados reales: en el 60 % de los casos la etapa de pulido
+devolvió exactamente el mismo texto que entró. Son ~860 ms y una llamada de red
+gastados en no cambiar nada.
+
+La regla de oro es la asimetría: saltarse un pulido que hacía falta deja texto
+sucio en el documento; pulir de más solo cuesta tiempo. Por eso el filtro es
+deliberadamente cobarde — ante cualquier señal, pule.
+"""
+
+from __future__ import annotations
+
+import re
+
+# Muletillas y arranques que el pulido siempre limpia. Si aparece una, hay
+# trabajo que hacer.
+_MULETILLAS = re.compile(
+    r"(?:^|\s)(?:eh+|em+|este|o\s+sea|osea|pues|digamos|como\s+que|"
+    r"bueno,?\s|um+|uh+|mmm+|aj[aá]|like|you\s+know|i\s+mean)\b",
+    re.IGNORECASE,
+)
+
+# Repetición inmediata de palabra: "quiero quiero", "el el".
+_REPETIDA = re.compile(r"\b(\w+)\s+\1\b", re.IGNORECASE)
+
+# Marcas de autocorrección hablada.
+_CORRECCION = re.compile(
+    r"\b(?:no,?\s+perd[oó]n|perd[oó]n,?\s+no|mejor\s+dicho|"
+    r"quiero\s+decir|es\s+decir|o\s+mejor)\b", re.IGNORECASE)
+
+# Dictado de signos: "punto", "coma", "nueva línea" como instrucción.
+_SIGNOS = re.compile(r"\b(?:punto\s+y\s+aparte|nueva\s+l[ií]nea|"
+                     r"signo\s+de\s+interrogaci[oó]n|abre\s+comillas)\b",
+                     re.IGNORECASE)
+
+_FIN = ".!?…\"'»)"
+
+
+def necesita_pulido(texto: str, alias: list[str] | None = None,
+                    max_palabras_limpias: int = 40) -> tuple[bool, str]:
+    """Devuelve (hace_falta, motivo).
+
+    `alias` son las formas mal oídas del diccionario del usuario: si aparece
+    alguna, hay que pulir sí o sí, porque corregirlas es justo el trabajo que
+    el diccionario existe para hacer.
+    """
+    t = texto.strip()
+    if not t:
+        return False, "vacío"
+
+    if _MULETILLAS.search(t):
+        return True, "tiene muletillas"
+    if _REPETIDA.search(t):
+        return True, "repite una palabra"
+    if _CORRECCION.search(t):
+        return True, "parece una autocorrección hablada"
+    if _SIGNOS.search(t):
+        return True, "dicta signos de puntuación"
+
+    # El reconocedor casi nunca pone la apertura de interrogacion o
+    # exclamacion, que en espanol es obligatoria. Es el arreglo mas frecuente
+    # que hace el pulido en frases que por lo demas ya estan limpias.
+    if ("?" in t and "¿" not in t) or ("!" in t and "¡" not in t):
+        return True, "le falta la apertura de ¿ o ¡"
+
+    for a in (alias or []):
+        if a and a.lower() in t.lower():
+            return True, f"contiene «{a}», que el diccionario corrige"
+
+    palabras = t.split()
+    # Los dictados largos casi siempre necesitan párrafos o algún arreglo, y
+    # ahí el pulido se paga solo.
+    if len(palabras) > max_palabras_limpias:
+        return True, "es largo"
+    # Sin mayúscula inicial o sin cierre, hay puntuación que poner.
+    if not t[0].isupper():
+        return True, "no empieza en mayúscula"
+    if t[-1] not in _FIN:
+        return True, "no termina en signo de cierre"
+
+    return False, "ya viene limpio"

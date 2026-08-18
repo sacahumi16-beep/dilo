@@ -19,6 +19,9 @@ class Transcript:
     model: str
     cost_usd: float | None = None
     latency_s: float = 0.0
+    # Codificar a FLAC va DENTRO de latency_s. Separarlo permite
+    # saber si el tiempo se va en la red o en la CPU local.
+    encode_ms: float = 0.0
     raw_usage: dict = field(default_factory=dict)
 
 
