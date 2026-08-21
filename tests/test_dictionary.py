@@ -25,16 +25,16 @@ def check(label, cond, detail=""):
 
 TOML = '''
 [[termino]]
-escribe = "Ahumada"
-suena = ["a humada", "aumada", "ahumado"]
+escribe = "Etxeberria"
+suena = ["echeberria", "echeverria", "ahumado"]
 
 [[termino]]
 escribe = "OpenRouter"
 suena = ["open router", "openrauter"]
 
 [[termino]]
-escribe = "IntelliSurvey"
-suena = ["inteli survey", "intelisurvey"]
+escribe = "DataForge"
+suena = ["data forge", "dataforge"]
 
 [[snippet]]
 digo = "mi correo"
@@ -44,9 +44,9 @@ escribe = "ana.perez@ejemplo.com"
 CASOS = [
     {
         "nombre": "corrige un apellido mal oído",
-        "in": "hola soy samuel a humada y quería confirmar la reunión",
-        "debe": ["Ahumada"],
-        "no_debe": ["a humada"],
+        "in": "hola soy samuel echeberria y quería confirmar la reunión",
+        "debe": ["Etxeberria"],
+        "no_debe": ["echeberria"],
     },
     {
         "nombre": "corrige un nombre de producto",
@@ -64,7 +64,7 @@ CASOS = [
         "nombre": "NO mete términos del diccionario que nadie dijo",
         "in": "hoy hace buen día y voy a salir a caminar un rato",
         "debe": ["caminar"],
-        "no_debe": ["Ahumada", "OpenRouter", "IntelliSurvey", "@gmail.com"],
+        "no_debe": ["Etxeberria", "OpenRouter", "DataForge", "@gmail.com"],
     },
 ]
 

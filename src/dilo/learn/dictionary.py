@@ -32,8 +32,8 @@ PLANTILLA = '''\
 # de qué corregir.
 #
 #   [[termino]]
-#   escribe = "Ahumada"
-#   suena   = ["a humada", "aumada", "ahumado"]
+#   escribe = "Etxeberria"
+#   suena   = ["echeberria", "echeverria", "ahumado"]
 #
 # `app` limita el término a una aplicación concreta (opcional):
 #

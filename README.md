@@ -1,8 +1,12 @@
 # Dilo
 
-Dictado por voz para Windows. Mantienes `Ctrl+Win`, hablas, sueltas, y el texto
-aparece en la app donde tengas el cursor. Corre en la nube vía OpenRouter y
-cuesta ~$1–3/mes en vez de los $15/mes de Wispr Flow.
+Dictado por voz para Windows. Mantienes el `Ctrl` derecho, hablas, sueltas, y
+el texto aparece en la app donde tengas el cursor. Corre en la nube vía
+OpenRouter, así que no necesitas GPU ni instalar modelos.
+
+**Lo que cuesta de verdad**, medido sobre 319 dictados reales en cinco días:
+11.550 palabras transcritas por **$0.13**. A ese ritmo son menos de $1 al mes,
+frente a los $15/mes de Wispr Flow.
 
 - [Investigación: cómo funciona Wispr Flow y la competencia](docs/01-investigacion.md)
 - [Arquitectura y plan por fases](docs/02-arquitectura.md)
@@ -157,6 +161,41 @@ Listar micrófonos:
 ```bash
 .venv\Scripts\python.exe -m dilo --list-devices
 ```
+
+---
+
+## Privacidad
+
+Es una herramienta de dictado: conviene saber exactamente qué sale de tu equipo.
+
+- **El audio nunca se guarda.** Vive en un buffer en memoria y se descarta al
+  transcribir. No hay ningún archivo de audio en ningún sitio, ni temporal.
+- **El audio sí se envía** a OpenRouter para transcribirlo, y el texto
+  resultante se envía otra vez para pulirlo. Sin conexión no hay dictado.
+- **El historial es local.** `dilo.db` es un SQLite en tu equipo con el texto de
+  lo que dictaste, en qué aplicación y cuánto costó. No se sincroniza con nada.
+  Se puede desactivar con `store.enabled = false`.
+- **El diccionario no sale de tu equipo** salvo los términos que viajan en el
+  prompt del pulido, que son los que le dan contexto al modelo.
+- **Dilo no lee tu pantalla.** Solo usa el nombre del proceso en primer plano y
+  el título de la ventana para adaptar el tono. Leer el contenido mediante UI
+  Automation se descartó a propósito.
+- **La clave de API vive en `.env`**, que está en `.gitignore`.
+
+---
+
+## Empaquetado
+
+Para generar un ejecutable que no necesite Python instalado:
+
+```bash
+.venv\Scripts\pyinstaller Dilo.spec --noconfirm --distpath empaquetar/dist --workpath empaquetar/build
+```
+
+Sale una carpeta en `empaquetar/dist/Dilo` con `Dilo.exe` dentro. Empaquetado,
+la configuración y los datos NO viven junto al programa sino en
+`%APPDATA%\Dilo`, y el primer arranque abre la ventana de ajustes para pegar la
+clave.
 
 ---
 

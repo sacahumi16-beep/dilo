@@ -31,9 +31,9 @@ CASOS = [
     },
     {
         "nombre": "aprende un apellido",
-        "crudo": "hola soy samuel aumada",
-        "pulido": "Hola, soy Samuel Ahumada.",
-        "espera": [("aumada", "Ahumada")],
+        "crudo": "hola soy samuel echeverria",
+        "pulido": "Hola, soy Marta Etxeberria.",
+        "espera": [("echeverria", "Etxeberria")],
     },
     {
         "nombre": "NO aprende del borrado de muletillas",

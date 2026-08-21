@@ -77,13 +77,13 @@ escribe = "km"
 """
 
 
-# Las 13 frases telegraficas de Paperclip que refutaron el detector heuristico
+# Las 13 frases telegraficas de un gestor de tareas que refutaron el detector heuristico
 # de la ronda anterior. Estan perfectas tal cual, y hoy cuestan 0 ms.
 TELEGRAFICAS = [
-    "Página web de punto de encuentro página web de mundo joven.",
+    "Página web de tienda online página web de blog corporativo.",
     "Reunión con Ana el lunes reunión con Luis el martes.",
     "Presupuesto para el cliente nuevo presupuesto para el cliente antiguo.",
-    "Correo para Julianna correo para Gonzalo.",
+    "Correo para Ana correo para Luis.",
     "Diseño horizontal mapa mental diseño vertical mapa mental.",
     "Historial de tiempos historial de palabras historial de costos.",
     "Llamar al banco mañana llamar al contador el viernes.",
@@ -400,12 +400,12 @@ def bloque_c():
         for id_, antes, despues in mal:
             print(f"       [FALLA] id {id_}: {antes!r} -> {despues!r}")
 
-    # 38. Las 13 frases telegraficas de Paperclip: son SUYAS, estan perfectas,
+    # 38. Las 13 frases telegraficas de un gestor de tareas: son SUYAS, estan perfectas,
     #     hoy cuestan 0 ms porque el filtro las salta, y el detector heuristico
     #     de la ronda anterior disparaba en las 13. Esta etapa no puede tocar
     #     ni una.
     tocadas = [t for t in TELEGRAFICAS if aplicar(t, r) != t]
-    check_cond("38. las 13 frases telegráficas de Paperclip, intactas",
+    check_cond("38. las 13 frases telegráficas de un gestor de tareas, intactas",
                not tocadas, f"{len(TELEGRAFICAS) - len(tocadas)}/"
                f"{len(TELEGRAFICAS)} sin tocar")
     for t in tocadas:

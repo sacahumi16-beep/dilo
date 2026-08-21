@@ -147,7 +147,7 @@ Tres capas, de más simple a más lista:
 
 ### Capa 1 — Diccionario explícito
 Tabla `terms(term, aliases[], scope, weight, enabled)`.
-- `aliases` = "cómo suena mal" (ej. `Ahumada` ← `a humada`, `aumada`).
+- `aliases` = "cómo suena mal" (ej. `Etxeberria` ← `echeberria`, `echeverria`).
 - `scope` = global o por app.
 - Se inyecta en el prompt del formatter **siempre**, y en el system prompt del ASR **si**
   usamos la ruta `/chat/completions` (Qwen3-ASR y Gemini soportan context biasing).
