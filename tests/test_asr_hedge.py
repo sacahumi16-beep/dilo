@@ -1,0 +1,151 @@
+"""El respaldo no espera a que el principal se rinda.
+
+De dónde sale esto: sobre 270 dictados reales, cuando contestaba el modelo
+principal el ASR tardaba 1.986 ms de media, y cuando había que caer al
+respaldo, 8.829 ms. El desglose lo explicaba entero — el tiempo era siempre
+«plazo completo del principal + la segunda llamada»:
+
+    audio 43,6 s · plazo 12,0 s · ASR real 15,8 s
+    audio 28,6 s · plazo  9,7 s · ASR real 12,7 s
+
+O sea que la espera se iba entera en un modelo que ya no iba a contestar.
+
+Sin red: los modelos se sustituyen por funciones que tardan lo que se les diga.
+Lo que se prueba es la coreografía, no OpenRouter.
+"""
+
+import sys
+import threading
+import time
+
+sys.path.insert(0, "src")
+
+import httpx
+
+from dilo.asr.openrouter_stt import OpenRouterSTT
+
+failures = []
+
+
+def check(label, cond, detail=""):
+    print(f"  {'[ok]  ' if cond else '[FALLA]'} {label}{'  — ' + detail if detail else ''}")
+    if not cond:
+        failures.append(label)
+
+
+def _respuesta(status: int) -> httpx.Response:
+    return httpx.Response(status, request=httpx.Request("POST", "http://x"))
+
+
+def falso(tiempos: dict, llamadas: list):
+    """Sustituye a _call. `tiempos` mapea modelo -> segundos o excepción."""
+    def _call(self, modelo, audio, ext, mime, plazo_s=None):
+        llamadas.append(modelo)
+        que = tiempos[modelo]
+        if isinstance(que, tuple):
+            espera, exc = que
+            time.sleep(espera)
+            raise exc
+        time.sleep(que)
+        return {"text": f"soy {modelo}"}, modelo
+    return _call
+
+
+def asr(hedge_s=4.0, fallback="respaldo"):
+    a = OpenRouterSTT.__new__(OpenRouterSTT)
+    a.model, a.fallback_model, a.hedge_s = "principal", fallback, hedge_s
+    return a
+
+
+def correr(a, tiempos):
+    llamadas = []
+    OpenRouterSTT._call = falso(tiempos, llamadas)
+    t0 = time.perf_counter()
+    try:
+        r = a.transcribe_bytes(b"x", "flac", "audio/flac", plazo_s=10.0)
+        return r, time.perf_counter() - t0, llamadas, None
+    except Exception as exc:
+        return None, time.perf_counter() - t0, llamadas, exc
+
+
+def main():
+    print()
+    original = OpenRouterSTT._call
+    try:
+        # 1. El principal va rápido: el adelanto no debe llegar a dispararse.
+        r, dur, llamadas, _ = correr(asr(hedge_s=0.5), {"principal": 0.05})
+        check("principal rápido: una sola llamada", llamadas == ["principal"], str(llamadas))
+        check("principal rápido: contesta él", r.model == "principal", r.model)
+        check("principal rápido: no espera al umbral", dur < 0.4, f"{dur:.2f}s")
+
+        # 2. El principal se duerme: el respaldo arranca al umbral y gana.
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=0.3), {"principal": 5.0, "respaldo": 0.2})
+        check("principal lento: se lanzan los dos",
+              sorted(llamadas) == ["principal", "respaldo"], str(llamadas))
+        check("principal lento: contesta el respaldo", r.model == "respaldo", r.model)
+        # Lo que importa: NO se esperan los 5 s del principal ni el plazo.
+        check("principal lento: no aguanta al principal", dur < 1.2, f"{dur:.2f}s")
+
+        # 3. Los dos en vuelo y el principal llega primero: gana el principal,
+        #    que es el que escribe mejor español.
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=0.2), {"principal": 0.5, "respaldo": 3.0})
+        check("si el principal llega primero, gana él", r.model == "principal", r.model)
+        check("y no espera al respaldo", dur < 1.2, f"{dur:.2f}s")
+
+        # 4. Un 4xx es error de configuración: NO se tapa con el respaldo.
+        #    Taparlo significaría pagar el modelo caro para siempre sin verlo.
+        r, dur, llamadas, exc = correr(
+            asr(hedge_s=4.0),
+            {"principal": (0.05, httpx.HTTPStatusError(
+                "400", request=httpx.Request("POST", "http://x"),
+                response=_respuesta(400)))})
+        check("un 4xx del principal se propaga",
+              isinstance(exc, httpx.HTTPStatusError), type(exc).__name__)
+        check("y no llama al respaldo", llamadas == ["principal"], str(llamadas))
+
+        # 5. Un 5xx sí es transitorio: se cae al respaldo.
+        r, dur, llamadas, exc = correr(
+            asr(hedge_s=4.0),
+            {"principal": (0.05, httpx.HTTPStatusError(
+                "503", request=httpx.Request("POST", "http://x"),
+                response=_respuesta(503))),
+             "respaldo": 0.05})
+        check("un 5xx cae al respaldo", r is not None and r.model == "respaldo",
+              str(exc) if exc else r.model)
+
+        # 6. Si fallan los dos, se propaga el error en vez de devolver vacío.
+        r, dur, llamadas, exc = correr(
+            asr(hedge_s=0.2),
+            {"principal": (1.0, httpx.ReadTimeout("lento")),
+             "respaldo": (0.1, httpx.ReadTimeout("tambien"))})
+        check("si fallan los dos, se propaga el error", exc is not None,
+              type(exc).__name__ if exc else "devolvió algo")
+
+        # 7. Sin respaldo configurado, el comportamiento de siempre.
+        r, dur, llamadas, _ = correr(asr(hedge_s=4.0, fallback=""), {"principal": 0.05})
+        check("sin respaldo: una sola llamada", llamadas == ["principal"], str(llamadas))
+
+        # 8. hedge_s = 0 desactiva el adelanto: se espera al principal.
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=0), {"principal": 0.4, "respaldo": 0.05})
+        check("hedge_s=0 desactiva el adelanto", llamadas == ["principal"], str(llamadas))
+
+        # 9. No se quedan hilos sueltos que hagan que el programa no cierre.
+        vivos = [t for t in threading.enumerate() if t.daemon is False
+                 and t is not threading.main_thread()]
+        check("no deja hilos no-demonio colgados", not vivos, str(vivos))
+    finally:
+        OpenRouterSTT._call = original
+
+    print()
+    if failures:
+        print(f"  {len(failures)} fallas: {failures}\n")
+        return 1
+    print("  Todo en orden.\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

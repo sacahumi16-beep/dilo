@@ -112,6 +112,7 @@ class Dilo:
             upload_mode=cfg.openrouter.upload_mode,
             codec=cfg.audio.codec,
             fallback_model=cfg.openrouter.fallback_model,
+            hedge_s=cfg.openrouter.hedge_s,
         )
         self.formatter = (
             Formatter(

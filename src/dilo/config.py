@@ -69,6 +69,17 @@ class OpenRouterConfig:
     api_key: str = ""
     stt_model: str = "qwen/qwen3-asr-1.7b"
     fallback_model: str = "openai/gpt-transcribe"
+    # Segundos sin respuesta del principal antes de lanzar el respaldo EN
+    # PARALELO, quedandose con el que conteste primero. 0 lo desactiva.
+    #
+    # 4,0 s sale de la distribucion real de 232 transcripciones en las que qwen
+    # SI contesto: p50 1.791 ms, p90 3.237, p99 4.814. Con 4 s el adelanto
+    # dispara en el 3,9 % de esos casos; con 2,5 s disparaba en el 25 %.
+    # Importa porque el respaldo no es solo mas caro: escribe peor espanol
+    # —se le va al portugues, "necessito", "te passei"— asi que cada disparo
+    # de mas es una ruleta de calidad. Y se pierde poco esperando: el ahorro
+    # gordo esta en no aguantar los 8-12 s del plazo completo.
+    hedge_s: float = 4.0
     language: str = ""
     timeout_s: float = 30.0
     upload_mode: str = "multipart"

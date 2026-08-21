@@ -8,6 +8,12 @@
 stt_model = "qwen/qwen3-asr-1.7b"
 # Si el modelo principal falla o da timeout, se reintenta con este.
 fallback_model = "openai/gpt-transcribe"
+# Segundos sin respuesta del principal antes de lanzar el respaldo EN PARALELO,
+# quedandose con el que conteste primero. Medido sobre 270 dictados reales:
+# cuando contestaba el principal el ASR tardaba 1.986 ms, y cuando habia que
+# caer al respaldo, 8.829 ms — porque se esperaba el plazo ENTERO del principal
+# antes de empezar el segundo. 0 desactiva el adelanto.
+hedge_s = 4.0
 # Vacío = detección automática de idioma. Déjalo vacío para que el spanglish
 # funcione bien; forzar "es" degrada las frases con términos en inglés.
 language = ""

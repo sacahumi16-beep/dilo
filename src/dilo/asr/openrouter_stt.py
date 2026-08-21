@@ -13,9 +13,12 @@ from __future__ import annotations
 import base64
 import time
 
+import queue
+import threading
+
 import httpx
 
-from .. import net
+from .. import log, net
 import numpy as np
 
 from ..audio.encode import encode
@@ -42,6 +45,7 @@ class OpenRouterSTT:
         upload_mode: str = "multipart",
         codec: str = "flac",
         fallback_model: str = "",
+        hedge_s: float = 4.0,
     ) -> None:
         if not api_key:
             raise ValueError(
@@ -49,6 +53,9 @@ class OpenRouterSTT:
             )
         self.model = model
         self.fallback_model = fallback_model
+        # A los cuantos segundos sin respuesta se lanza el respaldo en
+        # paralelo. 0 lo desactiva y se vuelve al comportamiento de antes.
+        self.hedge_s = hedge_s
         self.language = language
         self.upload_mode = upload_mode
         self.codec = codec
@@ -97,6 +104,77 @@ class OpenRouterSTT:
         """
         return min(12.0, max(5.0, 4.0 + 0.2 * audio_s))
 
+    def _con_respaldo_adelantado(self, audio: bytes, ext: str, mime: str,
+                                 plazo_s: float | None):
+        """Llama al principal y, si tarda, lanza el respaldo en paralelo.
+
+        Devuelve (datos, modelo) del primero que conteste bien. Si el principal
+        falla con un 4xx se propaga tal cual: una clave mala o un modelo mal
+        escrito son errores de configuración, y taparlos con el respaldo es
+        pagar de más sin enterarse.
+
+        No se cancela al perdedor: httpx no cancela una petición en vuelo, así
+        que termina sola y su respuesta se tira. Cuesta una transcripción de
+        más en el ~4 % de los dictados, que son céntimos, y ahorra segundos.
+
+        Los hilos son DEMONIO y se crean a mano en vez de con un
+        ThreadPoolExecutor. No es un capricho: los hilos de un executor no son
+        demonio y `concurrent.futures` registra un atexit que los espera, así
+        que una petición colgada impediría cerrar Dilo desde la bandeja hasta
+        que el servidor contestara. La prueba lo cazó.
+        """
+        if not self.fallback_model or not self.hedge_s:
+            return self._call(self.model, audio, ext, mime, plazo_s)
+
+        resultados: queue.Queue = queue.Queue()
+
+        def lanzar(modelo: str) -> None:
+            def correr() -> None:
+                try:
+                    resultados.put((modelo, self._call(modelo, audio, ext, mime,
+                                                       plazo_s), None))
+                except Exception as exc:                       # noqa: BLE001
+                    resultados.put((modelo, None, exc))
+            threading.Thread(target=correr, daemon=True,
+                             name=f"dilo-asr-{modelo}").start()
+
+        lanzar(self.model)
+        pendientes, respaldo_lanzado, primer_error = 1, False, None
+        limite = time.perf_counter() + self.hedge_s
+
+        while pendientes:
+            # Mientras solo corra el principal se espera hasta el umbral; con
+            # los dos en vuelo ya no hay nada que adelantar y se espera al que
+            # sea (cada llamada trae su propio plazo, así que no es infinito).
+            espera = (None if respaldo_lanzado
+                      else max(0.0, limite - time.perf_counter()))
+            try:
+                modelo, datos, exc = resultados.get(timeout=espera)
+            except queue.Empty:
+                log.write(f"ASR: {self.model} lleva {self.hedge_s:.1f} s sin "
+                          f"contestar, lanzo {self.fallback_model} en paralelo")
+                lanzar(self.fallback_model)
+                pendientes += 1
+                respaldo_lanzado = True
+                continue
+
+            pendientes -= 1
+            if exc is None:
+                return datos
+            if modelo == self.model and _is_client_error(exc):
+                raise exc
+            log.write(f"ASR: {modelo} falló ({type(exc).__name__}: "
+                      f"{str(exc)[:80]})")
+            primer_error = primer_error or exc
+            # El principal se cayó antes de llegar al umbral: no tiene sentido
+            # seguir esperándolo, el respaldo entra ya.
+            if not respaldo_lanzado:
+                lanzar(self.fallback_model)
+                pendientes += 1
+                respaldo_lanzado = True
+
+        raise primer_error or RuntimeError("ningún modelo contestó")
+
     def transcribe(self, samples: np.ndarray, sample_rate: int) -> Transcript:
         t0 = time.perf_counter()
         audio, ext, mime = encode(samples, sample_rate, self.codec)
@@ -112,10 +190,24 @@ class OpenRouterSTT:
 
         Separado de `transcribe` para poder pasar directo lo que graba un
         navegador (webm/opus) sin decodificarlo a PCM primero.
+
+        El respaldo NO espera a que el principal se rinda. Medido sobre 270
+        dictados reales: cuando contesta el principal el ASR tarda 1.986 ms de
+        media, y cuando hay que caer al respaldo, 8.829 ms. El desglose lo
+        explica entero — el tiempo del respaldo era siempre «plazo completo del
+        principal + la segunda llamada»:
+
+            audio 43,6 s · plazo 12,0 s · ASR real 15,8 s
+            audio 28,6 s · plazo  9,7 s · ASR real 12,7 s
+
+        O sea que la espera se iba en un modelo que ya no iba a contestar. Ahora
+        el respaldo arranca a los `hedge_s` segundos y gana el que llegue
+        primero. Cuando el principal va bien —el 85 % de las veces— no se lanza
+        nada de más y no cuesta ni un céntimo.
         """
         t0 = time.perf_counter()
         try:
-            data, model = self._call(self.model, audio, ext, mime, plazo_s)
+            data, model = self._con_respaldo_adelantado(audio, ext, mime, plazo_s)
         except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as exc:
             # En las pruebas reales `whisper-large-v3` dio ReadTimeout, así que
             # un proveedor lento no puede tumbar el dictado.
@@ -125,8 +217,9 @@ class OpenRouterSTT:
             # significaría pagar 10× de más sin enterarse.
             if not self.fallback_model or _is_client_error(exc):
                 raise
-            # Al respaldo se le da el plazo completo otra vez: si el
-            # primero murio por un socket rancio, este empieza limpio.
+            log.write(f"ASR: {self.model} falló tras "
+                      f"{(time.perf_counter() - t0) * 1000:.0f} ms "
+                      f"({type(exc).__name__}: {str(exc)[:90]}); voy al respaldo")
             data, model = self._call(self.fallback_model, audio, ext, mime, plazo_s)
 
         latency = time.perf_counter() - t0
