@@ -197,6 +197,23 @@ la configuración y los datos NO viven junto al programa sino en
 `%APPDATA%\Dilo`, y el primer arranque abre la ventana de ajustes para pegar la
 clave.
 
+Para el instalador hace falta [Inno Setup](https://jrsoftware.org/isinfo.php):
+
+```bash
+ISCC.exe empaquetar\instalador.iss
+```
+
+Genera `empaquetar/dist/Dilo-Setup-1.0.0.exe`: instala por usuario (sin pedir
+administrador), crea los accesos directos y el desinstalador, y ofrece arrancar
+con Windows. Desinstalar **no** borra `%APPDATA%\Dilo` — tu diccionario y tu
+historial son tuyos, no del instalador. El icono se regenera con
+`empaquetar/hacer_icono.py`.
+
+El instalador no está firmado, así que SmartScreen mostrará «aplicación no
+reconocida» la primera vez: «Más información → Ejecutar de todas formas». Un
+certificado de firma cuesta $120–400/año y no tiene sentido hasta que haya
+usuarios de verdad.
+
 ---
 
 ## Notas de Windows
