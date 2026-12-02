@@ -11,6 +11,7 @@ la ruta /chat/completions, ver openrouter_chat.py).
 from __future__ import annotations
 
 import base64
+import contextlib
 import time
 
 import queue
@@ -59,26 +60,76 @@ class OpenRouterSTT:
         self.language = language
         self.upload_mode = upload_mode
         self.codec = codec
-        # Cliente persistente con HTTP/2: evita pagar el handshake TLS (~200 ms)
-        # en cada dictado.
-        self._client = httpx.Client(
+        self.timeout_s = timeout_s
+        self._api_key = api_key
+        # Clientes persistentes con HTTP/2 (evitan pagar el handshake TLS,
+        # ~200 ms, en cada dictado), pero NUNCA uno compartido entre dos
+        # peticiones a la vez. Ver `_prestar`.
+        self._libres: list[httpx.Client] = []
+        self._todos: list[httpx.Client] = []
+        self._cerrojo = threading.Lock()
+
+    def _nuevo_cliente(self) -> httpx.Client:
+        return httpx.Client(
             base_url=BASE_URL,
             http2=True,
-            timeout=httpx.Timeout(timeout_s, connect=10.0),
+            timeout=httpx.Timeout(self.timeout_s, connect=10.0),
             headers={
-                "Authorization": f"Bearer {api_key}",
+                "Authorization": f"Bearer {self._api_key}",
                 "HTTP-Referer": "https://github.com/local/dilo",
                 "X-Title": "Dilo",
             },
         )
 
+    @contextlib.contextmanager
+    def _prestar(self):
+        """Un cliente para una sola petición en vuelo.
+
+        Antes había un único cliente HTTP/2 y el respaldo adelantado se
+        lanzaba desde otro hilo por la MISMA conexión. En producción eso
+        tumbaba las dos peticiones a la vez: 20 de 64 respaldos murieron con
+        `ReadError [WinError 10035]` entre 90 y 170 ms después de lanzarse,
+        siempre los dos en el mismo milisegundo. El respaldo que debía salvar
+        el dictado era el que lo mataba.
+
+        Cada petición se lleva un cliente propio. Al terminar lo devuelve y el
+        siguiente dictado lo reutiliza ya caliente. El perdedor del respaldo,
+        que no se cancela, sigue con el suyo sin estorbar al dictado siguiente.
+        """
+        with self._cerrojo:
+            if self._libres:
+                cliente = self._libres.pop()
+            else:
+                cliente = self._nuevo_cliente()
+                self._todos.append(cliente)
+        sano = False
+        try:
+            yield cliente
+            sano = True
+        finally:
+            with self._cerrojo:
+                if sano:
+                    self._libres.append(cliente)
+                else:
+                    # Tras un error de red la conexión puede haber quedado
+                    # rota: mejor estrenar una que heredar el cadáver.
+                    self._todos.remove(cliente)
+                    try:
+                        cliente.close()
+                    except Exception:                          # noqa: BLE001
+                        pass
+
     def close(self) -> None:
-        self._client.close()
+        with self._cerrojo:
+            todos, self._todos, self._libres = self._todos, [], []
+        for cliente in todos:
+            cliente.close()
 
     def warm(self) -> None:
         """Abre la conexión TLS por adelantado para que el primer dictado no la pague."""
         try:
-            self._client.get("/models", params={"limit": 1})
+            with self._prestar() as cliente:
+                cliente.get("/models", params={"limit": 1})
         except Exception:
             pass
 
@@ -215,7 +266,14 @@ class OpenRouterSTT:
             # Los 4xx NO se reintentan a propósito: una key mala o un modelo mal
             # escrito son errores de configuración, y taparlos con el fallback
             # significaría pagar 10× de más sin enterarse.
-            if not self.fallback_model or _is_client_error(exc):
+            #
+            # Con el respaldo adelantado activo, cuando llega aquí el respaldo
+            # YA se intentó dentro de `_con_respaldo_adelantado`. Llamarlo otra
+            # vez era una tercera petición, y en producción era justo la que
+            # se comía el 402 de OpenRouter: las dos anteriores seguían
+            # contando como «en vuelo» contra el saldo.
+            if (not self.fallback_model or self.hedge_s
+                    or _is_client_error(exc)):
                 raise
             log.write(f"ASR: {self.model} falló tras "
                       f"{(time.perf_counter() - t0) * 1000:.0f} ms "
@@ -256,12 +314,13 @@ class OpenRouterSTT:
         fields = {"model": model or self.model}
         if self.language:
             fields["language"] = self.language
-        resp = net.post(
-            self._client, "/audio/transcriptions",
-            data=fields,
-            files={"file": (f"audio.{ext}", audio, mime)},
-            plazo_s=plazo_s if plazo_s is not None else self.timeout_s,
-        )
+        with self._prestar() as cliente:
+            resp = net.post(
+                cliente, "/audio/transcriptions",
+                data=fields,
+                files={"file": (f"audio.{ext}", audio, mime)},
+                plazo_s=plazo_s if plazo_s is not None else self.timeout_s,
+            )
         resp.raise_for_status()
         return resp.json()
 
@@ -276,7 +335,8 @@ class OpenRouterSTT:
         }
         if self.language:
             payload["language"] = self.language
-        resp = net.post(self._client, "/audio/transcriptions", json=payload,
-                        plazo_s=plazo_s if plazo_s is not None else self.timeout_s)
+        with self._prestar() as cliente:
+            resp = net.post(cliente, "/audio/transcriptions", json=payload,
+                            plazo_s=plazo_s if plazo_s is not None else self.timeout_s)
         resp.raise_for_status()
         return resp.json()

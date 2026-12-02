@@ -68,6 +68,50 @@ def correr(a, tiempos):
         return None, time.perf_counter() - t0, llamadas, exc
 
 
+def conexiones_separadas():
+    """El principal y el respaldo en vuelo a la vez NO comparten conexión.
+
+    En producción, lanzar el respaldo por el mismo cliente HTTP/2 que tenía
+    al principal esperando tumbó las dos peticiones en el mismo milisegundo
+    (`ReadError [WinError 10035]`) en 20 de 64 respaldos. Aquí no hay red: se
+    sustituye `net.post` y se mira qué cliente recibe cada petición.
+    """
+    from dilo import net
+
+    usados, en_vuelo, choques = [], set(), []
+    cerrojo = threading.Lock()
+
+    def post_falso(cliente, url, *, plazo_s, data=None, **kw):
+        with cerrojo:
+            if id(cliente) in en_vuelo:
+                choques.append(data["model"])
+            en_vuelo.add(id(cliente))
+            usados.append(id(cliente))
+        time.sleep(2.0 if data["model"] == "principal" else 0.1)
+        with cerrojo:
+            en_vuelo.discard(id(cliente))
+        return httpx.Response(200, json={"text": f"soy {data['model']}"},
+                              request=httpx.Request("POST", "http://x"))
+
+    original = net.post
+    net.post = post_falso
+    a = OpenRouterSTT(api_key="x", model="principal",
+                      fallback_model="respaldo", hedge_s=0.2)
+    try:
+        r = a.transcribe_bytes(b"x", "flac", "audio/flac", plazo_s=5.0)
+        check("respaldo adelantado: contesta el respaldo", r.model == "respaldo", r.model)
+        check("principal y respaldo van por conexiones distintas",
+              not choques and len(set(usados)) == 2, f"choques={choques}")
+        time.sleep(2.0)   # que el perdedor termine y devuelva su cliente
+        a.transcribe_bytes(b"x", "flac", "audio/flac", plazo_s=5.0)
+        check("el dictado siguiente reutiliza una conexión caliente",
+              usados[-1] in usados[:2],
+              "reutilizada" if usados[-1] in usados[:2] else "estrenó otra")
+    finally:
+        net.post = original
+        a.close()
+
+
 def main():
     print()
     original = OpenRouterSTT._call
@@ -122,6 +166,10 @@ def main():
              "respaldo": (0.1, httpx.ReadTimeout("tambien"))})
         check("si fallan los dos, se propaga el error", exc is not None,
               type(exc).__name__ if exc else "devolvió algo")
+        # Antes había una tercera llamada al respaldo después de que fallaran
+        # los dos, y era la que se comía el 402 de saldo en vuelo.
+        check("si fallan los dos, no hay tercera llamada",
+              sorted(llamadas) == ["principal", "respaldo"], str(llamadas))
 
         # 7. Sin respaldo configurado, el comportamiento de siempre.
         r, dur, llamadas, _ = correr(asr(hedge_s=4.0, fallback=""), {"principal": 0.05})
@@ -138,6 +186,8 @@ def main():
         check("no deja hilos no-demonio colgados", not vivos, str(vivos))
     finally:
         OpenRouterSTT._call = original
+
+    conexiones_separadas()
 
     print()
     if failures:
