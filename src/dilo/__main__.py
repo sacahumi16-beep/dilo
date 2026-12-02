@@ -19,7 +19,7 @@ from .audio.capture import (
     list_devices,
     resolve_candidates,
 )
-from .audio.encode import has_speech, looks_hallucinated
+from .audio.encode import has_speech, limpiar_cjk, looks_hallucinated
 from .audio.vad import Segmenter
 from . import log, media
 from .config import Config, empaquetado, load_config, project_root
@@ -776,6 +776,13 @@ class Dilo:
             print(f"  ✕ error de transcripción: {_short_error(exc)}")
             print("     El audio quedó guardado: bandeja → «Reintentar lo último»")
             return
+
+        # Muletillas en chino («嗯。») pegadas a texto real. Va ANTES de todo
+        # lo demás para que ni el Command Mode, ni el pulido, ni el
+        # aprendizaje vean nunca esos caracteres.
+        result.text, quitado = limpiar_cjk(result.text)
+        if quitado:
+            log.write(f"quitado del ASR: {quitado!r}")
 
         if not result.text:
             self.orb.set_state("idle")

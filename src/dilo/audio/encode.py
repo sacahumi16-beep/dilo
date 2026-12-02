@@ -65,6 +65,58 @@ def looks_hallucinated(text: str) -> str:
     return ""
 
 
+# Ideogramas chinos, kana japoneses y hangul, junto con la puntuación de ancho
+# completo que vaya pegada detrás: el «？» de «你懂？» es parte de la frase
+# china y se va con ella.
+_CJK = re.compile(
+    r"[⺀-⿿぀-ヿ㄀-ㇿ㐀-䶿"
+    r"一-鿿가-힯豈-﫿]+"
+    r"[　-〿！-／：-？]*")
+# Puntuación de ancho completo que el reconocedor deja pegada al texto latino
+# («OK。»). Se traduce a la normal en vez de borrarla: es puntuación real.
+_ANCHO_COMPLETO = str.maketrans({
+    "。": ".", "，": ",", "、": ",", "？": "?", "！": "!", "：": ":",
+    "；": ";", "（": "(", "）": ")", "　": " ",
+})
+
+
+def limpiar_cjk(text: str) -> tuple[str, str]:
+    """Quita lo que el reconocedor escribió en chino, japonés o coreano.
+
+    Devuelve (texto limpio, lo quitado). Si no había nada, el texto sale igual
+    y lo quitado es "".
+
+    `qwen3-asr` rellena las vacilaciones con muletillas de su idioma más
+    entrenado. Medido sobre 2.481 dictados: 45 traían caracteres chinos —casi
+    siempre «嗯。», el «eh» del chino, al principio del dictado— y 28 llegaron
+    hasta el documento, porque el pulido unas veces los quitaba y otras no, y
+    cuando el texto no necesitaba pulido nadie los miraba. `looks_hallucinated`
+    solo cubre el caso en que TODO el texto es chino.
+
+    El usuario dicta en español e inglés, así que nada de eso puede ser suyo.
+    Se borra aquí, sin red y en microsegundos, antes del pulido.
+
+    Si lo quitado pesa tanto como lo que queda («百度AI。» de un clip de 0,8 s),
+    el dictado entero es ruido y se devuelve vacío: mejor no escribir nada que
+    escribir «AI.» suelto.
+    """
+    quitado = "".join(_CJK.findall(text))
+    # Primero se borra lo chino (con su puntuación) y DESPUÉS se traduce la
+    # puntuación que queda, que ya solo es la pegada a texto latino.
+    limpio = _CJK.sub(" ", text).translate(_ANCHO_COMPLETO)
+    if not quitado and limpio == text:
+        return text, ""
+    # Lo que queda tras borrar: espacios dobles, espacio antes de un signo,
+    # y signos sueltos al principio («. Hola» de «嗯。 Hola»).
+    limpio = re.sub(r"\s+([.,;:?!)])", r"\1", limpio)
+    limpio = re.sub(r"([.,;:?!])(?:\s*[.,;:])+", r"\1", limpio)
+    limpio = re.sub(r"^[\s.,;:]+", "", limpio)
+    limpio = re.sub(r"\s{2,}", " ", limpio).strip()
+    if quitado and len(_LATIN.findall(limpio)) <= len(quitado):
+        return "", quitado
+    return limpio, quitado or "puntuación de ancho completo"
+
+
 def peak_dbfs(samples: np.ndarray) -> float:
     if samples.size == 0:
         return -120.0
