@@ -694,16 +694,76 @@ def _sustituir_clave(texto: str, clave: str, valor) -> str:
     return texto
 
 
+_TITULO = "Dilo · centro de control"
+
+
+def _traer_ventana_abierta() -> bool:
+    """Si la ventana ya está abierta, la trae al frente en vez de abrir otra.
+
+    Un mutex por sesión dice si hay una; el título la encuentra. Sin esto, cada
+    doble clic en el acceso directo abría una ventana nueva.
+    """
+    import ctypes
+    from .. import winapi as w
+
+    if w.claim_single_instance(r"Local\DiloCentroDeControl"):
+        return False
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.FindWindowW.restype = ctypes.c_void_p
+    u.FindWindowW.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
+    h = u.FindWindowW(None, _TITULO)
+    if h:
+        u.ShowWindow(ctypes.c_void_p(h), 9)          # SW_RESTORE
+        u.SetForegroundWindow(ctypes.c_void_p(h))
+    return True
+
+
+def arrancar_dilo_si_falta() -> bool:
+    """Arranca el dictado en segundo plano si no está corriendo.
+
+    El acceso directo del escritorio abre esta ventana, pero lo que de verdad
+    importa es el dictado: si no estaba vivo (se cerró, o falló el arranque
+    con Windows), se lanza aquí, en su propio proceso y desacoplado. Cerrar la
+    ventana después no lo detiene.
+    """
+    import subprocess
+
+    if Api._dilo_corriendo()[0]:
+        return False
+    if empaquetado():
+        cmd = [sys.executable]
+    else:
+        exe = Path(sys.executable)
+        pyw = exe.with_name("pythonw.exe")
+        cmd = [str(pyw if pyw.exists() else exe), "-m", "dilo"]
+    # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB:
+    # que no herede nada de esta ventana ni muera con ella.
+    flags = 0x00000008 | 0x00000200 | 0x01000000
+    try:
+        subprocess.Popen(cmd, cwd=str(project_root()), creationflags=flags,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True)
+    except OSError:
+        # Sin permiso para salir del job: se lanza sin esa bandera.
+        subprocess.Popen(cmd, cwd=str(project_root()), creationflags=flags & ~0x01000000,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True)
+    return True
+
+
 def main() -> int:
     import webview
 
+    if _traer_ventana_abierta():
+        return 0
+    arrancar_dilo_si_falta()
     api = Api()
     # El HTML va como TEXTO, no como ruta. Pasando una ruta, pywebview levanta
     # un servidor Bottle en 127.0.0.1 para servir el archivo — un socket en
     # escucha que dispara el aviso del cortafuegos de Windows en el primer
     # arranque. Con el contenido en línea no abre ningún puerto.
     ventana = webview.create_window(
-        "Dilo",
+        _TITULO,
         html=HTML.read_text(encoding="utf-8"),
         js_api=api,
         width=1120,

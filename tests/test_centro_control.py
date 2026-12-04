@@ -118,6 +118,25 @@ def main():
           and m["motivo"] == "Se cortó la conexión a internet")
     fallidos.borrar(nuevos[0]["id"])
 
+    # --- el acceso directo arranca el dictado si no está ---
+    print("\n  Abrir la ventana arranca Dilo")
+    import subprocess
+    lanzados = []
+    popen_real, vivo_real = subprocess.Popen, settings.Api._dilo_corriendo
+    subprocess.Popen = lambda cmd, **kw: lanzados.append((cmd, kw))
+    try:
+        settings.Api._dilo_corriendo = staticmethod(lambda: (True, 0))
+        check("si Dilo ya corre, no lanza otro", not settings.arrancar_dilo_si_falta()
+              and lanzados == [])
+        settings.Api._dilo_corriendo = staticmethod(lambda: (False, 0))
+        check("si no corre, lo lanza", settings.arrancar_dilo_si_falta() and len(lanzados) == 1)
+        cmd, kw = lanzados[0]
+        check("con pythonw y -m dilo, sin consola", cmd[-2:] == ["-m", "dilo"]
+              and Path(cmd[0]).name.lower() == "pythonw.exe", str(cmd))
+        check("desacoplado de la ventana", kw["creationflags"] & 0x8 and kw["creationflags"] & 0x200)
+    finally:
+        subprocess.Popen, settings.Api._dilo_corriendo = popen_real, vivo_real
+
     # --- atajo de pegar de nuevo ---
     print("\n  Atajo para pegar de nuevo")
     check("alt+shift+v se entiende", hotkeys.parse_atajo("alt+shift+v") == (0x1 | 0x4, ord("V")))

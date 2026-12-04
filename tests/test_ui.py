@@ -52,7 +52,7 @@ def main():
 
     check("la ventana abre y ejecuta JavaScript", bool(datos) and "fallo" not in datos,
           datos.get("fallo", "") or (proc.stderr or "")[-160:])
-    check("el titulo carga", datos.get("titulo") == "Dilo", str(datos.get("titulo")))
+    check("el titulo carga", datos.get("titulo") == "Dilo", str(datos.get("titulo")))  # <title> del HTML
     check("las secciones se dibujan", (datos.get("pestanas") or 0) >= 7,
           f"{datos.get('pestanas')} botones")
     check("sin errores de JavaScript", datos.get("errores") in ("[]", None),

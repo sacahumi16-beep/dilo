@@ -31,6 +31,8 @@ micrófono WASAPI (35 ms) → qwen3-asr-1.7b → pulido gpt-oss-120b → inyecci
 | Saldo, llave y ahorro | `cuenta.py` |
 | Orbe multi-monitor, pausa de música | `output/overlay.py`, `media.py` |
 
+El acceso directo `Dilo.lnk` del escritorio abre el centro de control y arranca el dictado si no estaba corriendo (`ui/settings.py`, `arrancar_dilo_si_falta`). Cerrar la ventana no lo detiene.
+
 Lanzadores por doble clic: `Dilo.bat`, `Editar diccionario.bat`,
 `Ver gasto.bat`, `Ver registro.bat`, `Diagnostico.bat`,
 `Diagnostico teclas por app.bat`, `Probar inyeccion.bat`,
