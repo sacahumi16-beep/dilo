@@ -82,6 +82,11 @@ def _crear_icono(estado: str) -> int:
         w.user32.ReleaseDC(None, screen_dc)
 
 
+NIF_INFO = 0x10
+NIIF_INFO = 0x1
+NIIF_WARNING = 0x2
+
+
 class Tray:
     def __init__(self, titulo: str = "Dilo", acciones: dict[str, Callable] | None = None,
                  al_salir: Callable | None = None) -> None:
@@ -131,6 +136,20 @@ class Tray:
             return
         self._nid.uFlags = w.NIF_TIP
         self._nid.szTip = texto[:127]
+        w.shell32.Shell_NotifyIconW(w.NIM_MODIFY, ctypes.byref(self._nid))
+
+    def notificar(self, titulo: str, texto: str, aviso: bool = False) -> None:
+        """Globo de Windows junto al icono (centro de notificaciones en 11).
+
+        Para avisos que no pueden esperar a que abras Ajustes: un dictado que
+        no se pudo transcribir o el saldo a punto de acabarse.
+        """
+        if not self._nid:
+            return
+        self._nid.uFlags = NIF_INFO
+        self._nid.szInfoTitle = titulo[:63]
+        self._nid.szInfo = texto[:255]
+        self._nid.dwInfoFlags = NIIF_WARNING if aviso else NIIF_INFO
         w.shell32.Shell_NotifyIconW(w.NIM_MODIFY, ctypes.byref(self._nid))
 
     # --- hilo propio --------------------------------------------------------

@@ -2,400 +2,811 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>Dilo — Ajustes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dilo</title>
+<!--
+  Ventana de Dilo. Antes de tocarla, lee docs/04-reglas-diseno.md:
+  una sola escala de botones, contenedores que no se desbordan, nada de
+  controles nativos y no nombrar competidores.
+-->
 <style>
-  :root{
-    --bg:#171613; --panel:#201e1a; --panel2:#26241f; --border:#35322c;
-    --text:#eceae6; --muted:#9a958c; --accent:#e0834f; --accent-soft:#2c2219;
-    --ok:#6cc39a; --bad:#e08070;
-    --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
-  }
-  *{box-sizing:border-box}
-  html,body{height:100%}
-  body{
-    margin:0;background:var(--bg);color:var(--text);
-    font:14.5px/1.55 ui-sans-serif,system-ui,"Segoe UI",sans-serif;
-    display:flex;overdilo:hidden;
-    user-select:none;
-  }
-  /* --- barra lateral --- */
-  nav{
-    width:190px;flex:none;background:var(--panel);border-right:1px solid var(--border);
-    display:flex;flex-direction:column;padding:18px 0;
-  }
-  .marca{display:flex;align-items:center;gap:10px;padding:0 18px 18px;}
-  .orbe{width:22px;height:22px;border-radius:50%;
-        background:radial-gradient(circle at 35% 32%,#ffb185,var(--accent) 62%,#a8471c);
-        box-shadow:0 0 14px rgba(224,131,79,.5)}
-  .marca b{font-size:16px;letter-spacing:-.01em}
-  nav button{
-    all:unset;display:block;padding:9px 18px;cursor:pointer;color:var(--muted);
-    font-size:14px;border-left:2px solid transparent;
-  }
-  nav button:hover{color:var(--text);background:rgba(255,255,255,.03)}
-  nav button.on{color:var(--text);border-left-color:var(--accent);background:var(--accent-soft)}
-  .estado{margin-top:auto;padding:14px 18px 0;font-size:12.5px;color:var(--muted);
-          border-top:1px solid var(--border)}
-  .punto{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
-  .punto.si{background:var(--ok);box-shadow:0 0 8px rgba(108,195,154,.7)}
-  .punto.no{background:var(--bad)}
+:root{
+  --bg:#171613; --panel:#201e1a; --panel2:#26241f; --panel3:#2e2b25; --border:#35322c;
+  --text:#eceae6; --muted:#a8a399;
+  --accent:#e0834f; --accent-hover:#ea9466; --accent-text:#1a0f07; --accent-soft:#2c2219;
+  --ok:#6cc39a; --ok-soft:#1d2620; --ok-border:#2f4a3a;
+  --bad:#f0a090; --bad-soft:#3a201b; --bad-border:#6b3a30;
+  --mark:#4a2c18; --mark-text:#ffd2b5;
+  --ctl-h:44px; --btn-w:200px; --btn-w-sm:120px;
+  --radius:10px; --radius-ctl:7px;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:40px; --s7:64px;
+  --ease:cubic-bezier(0.32,0.72,0,1);
+  --font:"Segoe UI",system-ui,sans-serif; --mono:Consolas,ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14.5px/1.5 var(--font);
+  display:flex;flex-wrap:wrap;overflow:hidden;
+  scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+*{scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{color:var(--accent)}
+[hidden]{display:none!important}
+.oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
-  /* --- contenido --- */
-  main{flex:1;overdilo-y:auto;padding:30px 34px 60px}
-  section{display:none;max-width:760px}
-  section.on{display:block}
-  h1{font-size:21px;margin:0 0 6px;letter-spacing:-.01em}
-  .sub{color:var(--muted);margin:0 0 26px;font-size:13.5px}
-  h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
-     margin:30px 0 12px;font-weight:600}
-  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;
-        padding:18px;margin-bottom:14px}
-  .fila{display:flex;align-items:center;gap:14px;padding:11px 0;
-        border-bottom:1px solid var(--border)}
-  .fila:last-child{border-bottom:0}
-  .fila .et{flex:1;min-width:0}
-  .fila .et b{display:block;font-weight:500}
-  .fila .et span{color:var(--muted);font-size:12.5px}
-  input[type=text],select,textarea{
-    background:var(--panel2);border:1px solid var(--border);color:var(--text);
-    border-radius:7px;padding:8px 11px;font:inherit;min-width:210px;
-    user-select:text;
-  }
-  input[type=text]:focus,select:focus,textarea:focus{outline:0;border-color:var(--accent)}
-  textarea{width:100%;font-family:var(--mono);font-size:12.5px;resize:vertical}
-  button.b{
-    all:unset;background:var(--accent);color:#1a0f07;font-weight:600;
-    padding:9px 17px;border-radius:7px;cursor:pointer;font-size:13.5px;
-  }
-  button.b:hover{filter:brightness(1.08)}
-  button.b.gris{background:var(--panel2);color:var(--text);border:1px solid var(--border);font-weight:500}
-  /* Interruptor */
-  .sw{width:42px;height:24px;border-radius:12px;background:var(--panel2);
-      border:1px solid var(--border);position:relative;cursor:pointer;flex:none}
-  .sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;
-             border-radius:50%;background:var(--muted);transition:.16s}
-  .sw.on{background:var(--accent);border-color:var(--accent)}
-  .sw.on::after{left:20px;background:#1a0f07}
+/* --- barra lateral --- */
+nav{flex:0 0 208px;height:100%;background:var(--panel);border-right:1px solid var(--border);
+  padding:var(--s5) 0 var(--s4);display:flex;flex-direction:column;overflow-y:auto}
+.marca{display:flex;align-items:center;gap:10px;padding:0 20px var(--s5)}
+.orbe{width:22px;height:22px;border-radius:50%;flex:none;
+  background:radial-gradient(circle at 35% 32%,#ffb185,var(--accent) 62%,#a8471c);
+  box-shadow:0 0 14px rgba(224,131,79,.5)}
+.marca b{font-size:16px;letter-spacing:-.01em}
+.nl{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;
+  gap:var(--s2);height:var(--ctl-h);padding:0 20px;color:var(--muted);font-size:14px;cursor:pointer;
+  border-left:2px solid transparent;transition:background-color 140ms var(--ease),color 140ms var(--ease)}
+.nl:hover{color:var(--text);background:var(--panel2)}
+.nl:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nl[aria-current="page"]{color:var(--text);border-left-color:var(--accent);background:var(--accent-soft)}
+.cuenta-nl{font-variant-numeric:tabular-nums;font-size:12px;min-width:22px;height:20px;padding:0 6px;
+  border-radius:10px;background:var(--bad-soft);color:var(--bad);border:1px solid var(--bad-border);
+  display:inline-flex;align-items:center;justify-content:center}
+.pie{margin-top:auto;padding:var(--s3) 20px 0;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+.punto{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:var(--s2);flex:none;background:var(--muted)}
+.punto.si{background:var(--ok);box-shadow:0 0 8px rgba(108,195,154,.6)}
+.punto.no{background:var(--bad)}
+.punto.ac{background:var(--accent)}
 
-  table{width:100%;border-collapse:collapse;font-size:13.5px}
-  th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;
-     color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--border)}
-  td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
-  td.num{font-family:var(--mono);font-size:12.5px;white-space:nowrap;text-align:right}
-  /* --- estadisticas --- */
-  .hero{font-size:52px;font-weight:600;letter-spacing:-.03em;line-height:1;margin:2px 0 4px}
-  .hero small{display:block;font-size:13px;font-weight:400;color:var(--muted);
-              letter-spacing:0;margin-top:8px}
-  .grafico{position:relative;padding:6px 0 0}
-  .grafico svg{display:block;width:100%;height:210px;overflow:visible}
-  .gl{stroke:var(--border);stroke-width:1}            /* rejilla: hairline solida */
-  .ge{fill:var(--muted);font-size:11px}
-  .barra{fill:var(--accent);transition:opacity .12s}
-  .barra:hover,.barra:focus{opacity:.78;outline:none}
-  .tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .1s;
-       background:var(--panel2);border:1px solid var(--border);border-radius:7px;
-       padding:7px 10px;font-size:12.5px;white-space:nowrap;z-index:5;
-       box-shadow:0 6px 18px rgba(0,0,0,.45)}
-  .tip b{font-size:15px;display:block}
-  .tip span{color:var(--muted)}
-  .nota{color:var(--muted);font-size:12px;margin-top:10px}
-  .metricas{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:8px}
-  .metrica{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:15px}
-  .metrica b{display:block;font-size:23px;font-weight:600;letter-spacing:-.02em}
-  .metrica span{color:var(--muted);font-size:12px}
-  .aviso{background:var(--accent-soft);border:1px solid var(--accent);border-radius:9px;
-         padding:13px 15px;margin-bottom:16px;font-size:13.5px}
-  .vacio{color:var(--muted);font-size:13.5px;padding:18px 0}
-  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
-  .chip{background:var(--panel2);border:1px solid var(--border);border-radius:20px;
-        padding:2px 10px;font-size:12px;color:var(--muted);font-family:var(--mono)}
-  .fin{position:fixed;bottom:0;left:190px;right:0;background:var(--bg);
-       border-top:1px solid var(--border);padding:12px 34px;display:flex;
-       align-items:center;gap:12px}
-  .fin .msg{color:var(--muted);font-size:13px;flex:1}
-  .fin .msg.ok{color:var(--ok)} .fin .msg.mal{color:var(--bad)}
+/* --- contenido --- */
+main{flex:1 1 520px;min-width:0;height:100%;overflow-y:auto}
+section{display:none;max-width:1000px;padding:32px 36px 96px}
+section.on{display:block}
+h1{margin:0 0 var(--s1);font-size:22px;font-weight:600;letter-spacing:-.012em;text-wrap:balance}
+.sub{margin:0 0 var(--s5);color:var(--muted);font-size:13.5px;max-width:68ch;text-wrap:pretty}
+.cabecera{display:flex;flex-wrap:wrap;gap:var(--s4);align-items:flex-end;justify-content:space-between;margin-bottom:var(--s5)}
+.cabecera > div:first-child{min-width:0;flex:1 1 320px}
+.cabecera .sub{margin:0}
+.k{margin:0 0 var(--s2);font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+h2.k{margin:var(--s6) 0 var(--s3)}
+.num{font-variant-numeric:tabular-nums}
+.mut{color:var(--muted)}
+.peq{font-size:12.5px}
+p{max-width:68ch}
+
+.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) 18px;min-width:0}
+.card + .card{margin-top:var(--s3)}
+.card.dest{border-color:var(--accent)}
+.texto{margin:0 0 var(--s3);overflow-wrap:anywhere;text-wrap:pretty;user-select:text}
+.corto{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;margin-bottom:var(--s2);min-width:0}
+.rejilla{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:var(--s3)}
+/* Cuatro cifras: 4 columnas, o 2 x 2. Nunca 3 + 1 huérfana. */
+section{container-type:inline-size}
+.cuatro{grid-template-columns:repeat(4,minmax(0,1fr))}
+@container (max-width:760px){.cuatro{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:400px){.cuatro{grid-template-columns:minmax(0,1fr)}}
+.rejilla-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:var(--s3)}
+.rejilla .card + .card,.rejilla-2 .card + .card{margin-top:0}
+.cifra{display:block;font-size:26px;font-weight:600;letter-spacing:-.012em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.chip{font-family:var(--mono);font-size:12px;color:var(--muted);background:var(--panel2);
+  border:1px solid var(--border);border-radius:20px;padding:1px 9px;white-space:nowrap;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis}
+.alerta{font-size:12.5px;color:var(--bad);background:var(--bad-soft);border:1px solid var(--bad-border);
+  border-radius:20px;padding:1px 9px;overflow-wrap:anywhere}
+.bien{font-size:12.5px;color:var(--ok);background:var(--ok-soft);border:1px solid var(--ok-border);border-radius:20px;padding:1px 9px}
+mark{background:var(--mark);color:var(--mark-text);border-radius:3px;padding:0 3px}
+kbd{font-family:var(--mono);font-size:12.5px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:1px 6px;white-space:nowrap}
+.recuperado{padding:var(--s3) 14px;background:var(--ok-soft);border:1px solid var(--ok-border);border-radius:8px;max-width:none}
+.caja-sec{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:14px;margin:0 0 var(--s3)}
+.linea{display:flex;align-items:baseline;gap:var(--s2);padding:var(--s2) 0;border-bottom:1px solid var(--border);min-width:0}
+.linea > span:last-child{min-width:0;overflow-wrap:anywhere}
+.linea:last-child{border-bottom:0}
+.barra-p{height:8px;border-radius:4px;background:var(--panel2);margin:var(--s3) 0 var(--s2);overflow:hidden}
+.barra-p > div{height:8px;border-radius:4px;background:var(--accent);transition:width 300ms var(--ease)}
+
+/* --- botones: alto fijo, ancho por token; el texto nunca cambia el tamaño --- */
+.acciones{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:var(--ctl-h);width:var(--btn-w);flex:none;
+  padding:0 var(--s4);border-radius:var(--radius-ctl);border:1px solid var(--accent);
+  background:var(--accent);color:var(--accent-text);font:600 13.5px/1 var(--font);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;user-select:none;
+  transition:background-color 140ms var(--ease),transform 90ms var(--ease),opacity 140ms var(--ease)}
+.btn:hover{background:var(--accent-hover)}
+.btn:active{transform:translateY(.5px) scale(.99)}
+.btn:disabled{opacity:.45;cursor:default;transform:none}
+.btn.sec{background:var(--panel2);color:var(--text);border-color:var(--border);font-weight:500}
+.btn.sec:hover:not(:disabled){background:var(--panel3)}
+.btn.peligro{background:transparent;color:var(--bad);border-color:var(--bad-border);font-weight:500}
+.btn.peligro:hover:not(:disabled){background:var(--bad-soft)}
+.btn.sm{width:var(--btn-w-sm)}
+.btn.icono{width:var(--ctl-h);padding:0}
+
+/* --- campos: mismo alto que los botones --- */
+.campo{height:var(--ctl-h);background:var(--panel2);border:1px solid var(--border);color:var(--text);
+  border-radius:var(--radius-ctl);padding:0 var(--s3);font:inherit;min-width:0;width:100%;user-select:text;
+  transition:border-color 140ms var(--ease)}
+.campo::placeholder{color:#7d786f}
+.campo:focus{outline:0;border-color:var(--accent)}
+.filtros{display:flex;flex-wrap:wrap;gap:var(--s2);margin-bottom:var(--s5)}
+.filtros > .buscar{flex:1 1 260px;min-width:0;display:flex}
+.fila-form{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.fila-form > label{display:flex;flex:1 1 220px;min-width:0}
+
+/* --- lista desplegable propia (patrón listbox) --- */
+.lista{position:relative;width:var(--btn-w);flex:none}
+.lista > button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:var(--s2);
+  width:100%;height:var(--ctl-h);padding:0 var(--s3);background:var(--panel2);border:1px solid var(--border);
+  border-radius:var(--radius-ctl);cursor:pointer;color:var(--text);transition:border-color 140ms var(--ease)}
+.lista > button:hover{border-color:#4a463e}
+.lista > button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lista > button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lista > button svg{flex:none;color:var(--muted)}
+.lista ul{position:absolute;z-index:20;top:calc(100% + 4px);left:0;min-width:100%;max-width:min(420px,80vw);max-height:280px;overflow-y:auto;
+  margin:0;padding:var(--s1);list-style:none;background:var(--panel2);border:1px solid var(--border);border-radius:var(--radius-ctl);
+  box-shadow:0 10px 28px rgba(0,0,0,.5)}
+.lista ul[hidden]{display:none}
+.lista li{padding:9px 10px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lista li[aria-selected="true"]{color:var(--accent)}
+.lista li.activa{background:var(--panel3)}
+.lista.ancha{width:min(420px,100%)}
+
+/* --- interruptor --- */
+.sw{all:unset;box-sizing:border-box;width:46px;height:26px;border-radius:13px;background:var(--panel2);flex:none;
+  border:1px solid var(--border);position:relative;cursor:pointer;transition:background-color 160ms var(--ease)}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;
+  background:var(--muted);transition:transform 160ms var(--ease),background-color 160ms var(--ease)}
+.sw[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
+.sw[aria-checked="true"]::after{transform:translateX(20px);background:var(--accent-text)}
+.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* --- filas de ajustes --- */
+.fila{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3) var(--s4);padding:var(--s3) 0;border-bottom:1px solid var(--border)}
+.fila:last-child{border-bottom:0}
+.fila .et{flex:1 1 260px;min-width:0}
+.fila .et b{display:block;font-weight:500}
+.fila .et span{color:var(--muted);font-size:12.5px}
+
+/* --- pestañas --- */
+.pest{display:flex;flex-wrap:wrap;gap:var(--s1);border-bottom:1px solid var(--border);margin-bottom:var(--s4)}
+.tab{all:unset;box-sizing:border-box;height:var(--ctl-h);padding:0 var(--s4);border-bottom:2px solid transparent;
+  color:var(--muted);font-size:13.5px;cursor:pointer;font-variant-numeric:tabular-nums}
+.tab:hover{color:var(--text)}
+.tab[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
+.tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+/* --- tablas --- */
+.tabla-caja{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:var(--s2) var(--s2);border-bottom:1px solid var(--border);vertical-align:middle;font-size:13.5px}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;white-space:nowrap}
+td{overflow-wrap:anywhere}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t-dic{min-width:700px}
+.t-dic td{padding:var(--s1) var(--s2) var(--s1) 0}
+
+/* --- estado vacío, carga y error --- */
+.vacio{text-align:center;padding:28px 18px}
+.vacio b{display:block;margin-bottom:var(--s1);font-weight:600}
+.vacio span{color:var(--muted);font-size:13px}
+.cargando{color:var(--muted);font-size:13.5px;padding:var(--s4) 0}
+.error-caja{background:var(--bad-soft);border:1px solid var(--bad-border);border-radius:8px;padding:var(--s3) 14px;color:var(--bad);overflow-wrap:anywhere}
+.aviso{background:var(--accent-soft);border:1px solid var(--accent);border-radius:9px;padding:var(--s3) 14px;margin-bottom:var(--s4);font-size:13.5px}
+
+/* --- estadísticas --- */
+.grafico{position:relative;padding:6px 0 0}
+.grafico svg{display:block;width:100%;height:210px;overflow:visible}
+.gl{stroke:var(--border);stroke-width:1}
+.ge{fill:var(--muted);font-size:11px}
+.barra{fill:var(--accent);transition:opacity .12s}
+.barra:hover,.barra:focus{opacity:.78;outline:none}
+.tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .1s;background:var(--panel2);border:1px solid var(--border);
+  border-radius:7px;padding:7px 10px;font-size:12.5px;white-space:nowrap;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.tip b{font-size:15px;display:block}
+.tip span{color:var(--muted)}
+.comparar{display:grid;grid-template-columns:96px minmax(0,1fr) 84px;gap:var(--s2) 10px;align-items:center;font-size:13px}
+.comparar .b{height:10px;border-radius:5px}
+
+/* --- barra de guardar --- */
+.guardar{position:sticky;bottom:0;margin:var(--s5) -36px 0;padding:var(--s3) 36px;background:var(--bg);
+  border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.guardar[hidden]{display:none}
+.guardar .msg{flex:1 1 200px;min-width:0;color:var(--muted);font-size:13px}
+
+/* --- aviso flotante y diálogo --- */
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:50;
+  max-width:min(560px,calc(100vw - 48px));background:var(--panel2);border:1px solid var(--border);border-radius:9px;
+  padding:var(--s3) var(--s4);box-shadow:0 10px 28px rgba(0,0,0,.5);font-size:13.5px;overflow-wrap:anywhere;
+  transition:opacity 160ms var(--ease),transform 160ms var(--ease)}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#toast.ok{border-color:var(--ok-border)} #toast.mal{border-color:var(--bad-border);color:var(--bad)}
+.velo{position:fixed;inset:0;background:rgba(10,9,8,.6);display:flex;align-items:center;justify-content:center;z-index:60;padding:var(--s5)}
+.velo[hidden]{display:none}
+.dialogo{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:var(--s5);width:min(460px,100%);
+  box-shadow:0 20px 50px rgba(0,0,0,.6)}
+.dialogo h3{margin:0 0 var(--s2);font-size:17px;font-weight:600}
+.dialogo p{margin:0 0 var(--s5);color:var(--muted);font-size:13.5px;overflow-wrap:anywhere}
+.dialogo .acciones{justify-content:flex-end}
+
+@media (max-width:820px){
+  nav{flex:1 1 100%;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:var(--s2) var(--s2);border-right:0;border-bottom:1px solid var(--border)}
+  .marca{padding:0 var(--s3)}
+  .nl{border-left:0;border-bottom:2px solid transparent;padding:0 var(--s3)}
+  .nl[aria-current="page"]{border-bottom-color:var(--accent)}
+  .pie{display:none}
+  main{height:auto;flex:1 1 100%;min-height:0}
+  body{overflow:auto;height:auto}
+  section{padding:24px 20px 96px}
+  .guardar{margin:var(--s5) -20px 0;padding:var(--s3) 20px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 
-<nav>
-  <div class="marca"><div class="orbe"></div><b>Dilo</b></div>
-  <button data-t="inicio" class="on">Inicio</button>
-  <button data-t="dictado">Dictado</button>
-  <button data-t="diccionario">Diccionario</button>
-  <button data-t="estadisticas">Estadísticas</button>
-  <button data-t="historial">Historial</button>
-  <button data-t="gasto">Gasto</button>
-  <div class="estado" id="estado">comprobando…</div>
+<nav aria-label="Secciones">
+  <div class="marca"><div class="orbe" aria-hidden="true"></div><b>Dilo</b></div>
+  <button class="nl" data-t="inicio" aria-current="page">Inicio</button>
+  <button class="nl" data-t="historial">Historial</button>
+  <button class="nl" data-t="fallidos">Fallidos <span class="cuenta-nl" id="nFallidos" hidden></span></button>
+  <button class="nl" data-t="diccionario">Diccionario</button>
+  <button class="nl" data-t="estadisticas">Estadísticas</button>
+  <button class="nl" data-t="ajustes">Ajustes</button>
+  <button class="nl" data-t="cuenta">Mi cuenta</button>
+  <div class="pie" id="estado" role="status">Comprobando…</div>
 </nav>
 
 <main>
-  <!-- INICIO -->
-  <section id="inicio" class="on">
-    <h1>Dilo</h1>
-    <p class="sub">Dictado por voz para Windows. Mantén el atajo, habla, suelta.</p>
-    <div id="avisoClave"></div>
-    <div class="card">
-      <div class="fila"><div class="et"><b>Atajo para dictar</b>
-        <span>Mantenlo presionado mientras hablas</span></div>
-        <code id="vAtajo" class="chip"></code></div>
-      <div class="fila"><div class="et"><b>Manos libres</b>
-        <span>Cada frase se escribe al hacer una pausa</span></div>
-        <code id="vHF" class="chip"></code></div>
-      <div class="fila"><div class="et"><b>Reconocimiento</b>
-        <span>Convierte tu voz en texto</span></div>
-        <code id="vAsr" class="chip"></code></div>
-      <div class="fila"><div class="et"><b>Pulido</b>
-        <span>Quita muletillas, puntúa y adapta el tono</span></div>
-        <code id="vPul" class="chip"></code></div>
-    </div>
-    <h2>Atajos</h2>
-    <div class="card">
-      <div class="fila"><div class="et"><b>Escape</b><span>Cancela mientras grabas</span></div></div>
-      <div class="fila"><div class="et"><b>Di «hazlo más corto»</b>
-        <span>Justo después de dictar, reescribe lo anterior en vez de escribir esa frase</span></div></div>
-      <div class="fila"><div class="et"><b>Di «pon ahí mi correo»</b>
-        <span>Los snippets se resuelven aunque no los digas literalmente</span></div></div>
-    </div>
-    <div style="display:flex;gap:10px;margin-top:18px">
-      <button class="b gris" onclick="py.abrir_carpeta()">Abrir la carpeta</button>
-      <button class="b gris" onclick="py.abrir_registro()">Ver el registro</button>
-    </div>
-  </section>
+<!-- ============ INICIO ============ -->
+<section id="inicio" class="on" aria-labelledby="h-inicio">
+  <h1 id="h-inicio">Inicio</h1>
+  <p class="sub" id="inicioSub">Mantén el atajo para dictar. Desde aquí ves cómo va todo y recuperas lo último que dijiste.</p>
+  <div id="avisoClave"></div>
+  <div class="card" id="ultimoCard" style="margin-bottom:var(--s5)"><p class="cargando">Cargando…</p></div>
+  <div class="rejilla cuatro" id="inicioKpi" style="margin-bottom:var(--s3)"></div>
+  <div class="rejilla-2">
+    <div class="card" id="inicioSaldo"><p class="k">Saldo de OpenRouter</p><p class="cargando">Consultando…</p></div>
+    <div class="card" id="inicioSalud"><p class="k">Salud de la transcripción</p><p class="cargando">Cargando…</p></div>
+  </div>
+</section>
 
-  <!-- DICTADO -->
-  <section id="dictado">
-    <h1>Dictado</h1>
-    <p class="sub">Atajo, micrófono y comportamiento.</p>
-    <h2>Atajo</h2>
-    <div class="card">
-      <div class="fila"><div class="et"><b>Tecla para dictar</b>
-        <span>Ctrl derecho no lo usa ninguna aplicación por sí solo</span></div>
-        <select id="sAtajo">
-          <option value="rctrl">Ctrl derecho</option>
-          <option value="capslock">Bloq Mayús</option>
-          <option value="rshift">Shift derecho</option>
-          <option value="ctrl+shift">Ctrl + Shift</option>
-          <option value="ctrl+win">Ctrl + Win</option>
-          <option value="f13">F13 (tecla macro)</option>
-        </select></div>
-      <div class="fila"><div class="et"><b>Pausa que cierra una frase</b>
-        <span>En manos libres. Menos de 900 ms parte frases por la mitad</span></div>
-        <select id="sSilencio">
-          <option value="700">0,7 s — corta pronto</option>
-          <option value="900">0,9 s — recomendado</option>
-          <option value="1200">1,2 s — más paciente</option>
-        </select></div>
-    </div>
-    <h2>Micrófono</h2>
-    <div class="card">
-      <div class="fila"><div class="et"><b>Entrada</b>
-        <span id="micNota">Se prefiere WASAPI: es la única que abre el aparato de verdad</span></div>
-        <select id="sMic"><option value="">El de Windows</option></select></div>
-    </div>
-    <h2>Comportamiento</h2>
-    <div class="card">
-      <div class="fila"><div class="et"><b>Pausar la música al dictar</b>
-        <span>Spotify, YouTube, VLC… y se reanuda al terminar</span></div>
-        <div class="sw" id="swMusica"></div></div>
-      <div class="fila"><div class="et"><b>Orbe en pantalla</b>
-        <span>Indicador flotante que sigue al cursor entre monitores</span></div>
-        <div class="sw" id="swOrbe"></div></div>
-      <div class="fila"><div class="et"><b>Modo comando</b>
-        <span>«hazlo más corto» reescribe en vez de escribirse</span></div>
-        <div class="sw" id="swCmd"></div></div>
-    </div>
-    <h2>Clave de OpenRouter</h2>
-    <div class="card">
-      <div class="fila"><div class="et"><b>Clave de API</b>
-        <span id="claveNota">Se guarda en el archivo .env, nunca sale de tu equipo</span></div>
-        <input type="text" id="iClave" placeholder="sk-or-v1-…"></div>
-    </div>
-  </section>
+<!-- ============ HISTORIAL ============ -->
+<section id="historial" aria-labelledby="h-hist">
+  <h1 id="h-hist">Historial</h1>
+  <p class="sub">Todo lo que has dictado. Copia cualquiera o corrige una palabra que salió mal: Dilo la arregla desde el siguiente dictado.</p>
+  <div class="filtros">
+    <label class="buscar"><span class="oculto">Buscar en tus dictados</span>
+      <input class="campo" id="hBuscar" type="search" placeholder="Buscar en tus dictados…" autocomplete="off"></label>
+    <div class="lista" id="hApp"></div>
+    <div class="lista" id="hRango"></div>
+  </div>
+  <div id="hLista" aria-live="polite"></div>
+  <div class="acciones" style="margin-top:var(--s4)"><button class="btn sec" id="hMas" hidden>Mostrar más</button></div>
+</section>
 
-  <!-- DICCIONARIO -->
-  <section id="diccionario">
-    <h1>Diccionario</h1>
-    <p class="sub">Tus términos y cómo suele oírlos mal el reconocedor.</p>
-    <div class="aviso">
-      Los <b>alias</b> son la parte que de verdad funciona: le dicen al sistema
-      <i>qué corregir</i>, no solo qué palabra existe. Escribe cómo suena mal,
-      separado por comas.
-    </div>
-    <h2>Términos</h2>
-    <div class="card"><div class="scroll"><table>
-      <thead><tr><th style="width:20%">Se escribe</th><th style="width:32%">Se oye como…</th><th>Nota para el pulido</th><th style="width:40px"></th></tr></thead>
+<!-- ============ FALLIDOS ============ -->
+<section id="fallidos" aria-labelledby="h-fall">
+  <div class="cabecera">
+    <div><h1 id="h-fall">Fallidos</h1>
+      <p class="sub" id="fSub">Cuando un dictado no se puede transcribir, el audio se guarda aquí. Sobrevive a un reinicio y se borra solo a los 7 días.</p></div>
+    <button class="btn" id="fTodos" hidden>Reintentar todos</button>
+  </div>
+  <div id="fLista"></div>
+  <audio id="fAudio" hidden></audio>
+</section>
+
+<!-- ============ DICCIONARIO ============ -->
+<section id="diccionario" aria-labelledby="h-dic">
+  <div class="cabecera">
+    <div><h1 id="h-dic">Diccionario</h1>
+      <p class="sub">Las palabras que el reconocedor escribe mal y cómo corregirlas. Guardar aquí conserva las notas, las abreviaturas y los comentarios del archivo.</p></div>
+    <button class="btn" id="dNuevo">Nuevo término</button>
+  </div>
+  <div id="dError"></div>
+  <div class="pest" role="tablist" aria-label="Tipo de entrada">
+    <button class="tab" role="tab" id="tab-term" aria-controls="p-term" aria-selected="true">Términos</button>
+    <button class="tab" role="tab" id="tab-snip" aria-controls="p-snip" aria-selected="false" tabindex="-1">Snippets</button>
+    <button class="tab" role="tab" id="tab-apr" aria-controls="p-apr" aria-selected="false" tabindex="-1">Aprendidos</button>
+  </div>
+  <div role="tabpanel" id="p-term" aria-labelledby="tab-term">
+    <p class="mut peq" style="margin:0 0 var(--s3)">En «Se oye como» van las formas mal oídas, separadas por comas. La nota le explica al pulido cuándo sí corregir y cuándo no.</p>
+    <div class="tabla-caja"><table class="t-dic">
+      <thead><tr><th style="width:19%">Se escribe</th><th style="width:31%">Se oye como</th><th>Nota para el pulido</th><th style="width:var(--ctl-h)"><span class="oculto">Quitar</span></th></tr></thead>
       <tbody id="tbTerm"></tbody></table></div>
-      <button class="b gris" style="margin-top:12px" onclick="addTerm()">+ Añadir término</button>
-    </div>
-    <h2>Snippets</h2>
-    <div class="card"><div class="scroll"><table>
-      <thead><tr><th style="width:32%">Si digo…</th><th>Escribe</th><th style="width:40px"></th></tr></thead>
+  </div>
+  <div role="tabpanel" id="p-snip" aria-labelledby="tab-snip" hidden>
+    <p class="mut peq" style="margin:0 0 var(--s3)">Di la frase y Dilo escribe el texto. Funciona aunque no la digas literal: «pon ahí mi correo».</p>
+    <div class="tabla-caja"><table class="t-dic">
+      <thead><tr><th style="width:32%">Si digo</th><th>Escribe</th><th style="width:var(--ctl-h)"><span class="oculto">Quitar</span></th></tr></thead>
       <tbody id="tbSnip"></tbody></table></div>
-      <button class="b gris" style="margin-top:12px" onclick="addSnip()">+ Añadir snippet</button>
-    </div>
-    <h2>Aprendidos solos</h2>
-    <div class="card"><div id="aprendidos" class="vacio">
-      Todavía nada. Cuando el pulido corrija el mismo término tres veces,
-      aparecerá aquí.</div></div>
-  </section>
+  </div>
+  <div role="tabpanel" id="p-apr" aria-labelledby="tab-apr" hidden>
+    <div id="aprendidos"></div>
+  </div>
+  <div class="guardar" id="dGuardar" hidden>
+    <span class="msg">Tienes cambios sin guardar en el diccionario.</span>
+    <button class="btn sec sm" id="dDescartar">Descartar</button>
+    <button class="btn sm" id="dGuardarBtn">Guardar</button>
+  </div>
+</section>
 
-  <!-- ESTADISTICAS -->
-  <section id="estadisticas">
-    <h1>Estadísticas</h1>
-    <p class="sub">Cuánto dictas y cuánto te ahorra.</p>
-    <div id="estVacio" class="vacio" style="display:none">
-      Todavía no hay datos. Dicta unas cuantas veces y vuelve.
-    </div>
-    <div id="estCuerpo" style="display:none">
-      <div class="card">
-        <div class="hero" id="heroPal">—<small id="heroSub"></small></div>
-      </div>
-      <h2>Esta semana</h2>
-      <div class="metricas" id="estKpi"></div>
-      <h2>Palabras por día</h2>
-      <div class="card">
-        <div class="grafico">
-          <svg id="svgDias" viewBox="0 0 720 210" preserveAspectRatio="none"
-               role="img" aria-label="Palabras dictadas por día"></svg>
-          <div class="tip" id="tipDias"></div>
-        </div>
-        <p class="nota" id="notaDias"></p>
-      </div>
-      <h2>Dónde dictas</h2>
-      <div class="card"><div class="scroll"><table>
-        <thead><tr><th>Aplicación</th><th class="num">Dictados</th>
-        <th class="num">Palabras</th></tr></thead>
-        <tbody id="tbApps"></tbody></table></div></div>
-      <h2>Qué tan bien funciona</h2>
-      <div class="card" id="efectividad"></div>
-    </div>
-  </section>
+<!-- ============ ESTADÍSTICAS ============ -->
+<section id="estadisticas" aria-labelledby="h-est">
+  <h1 id="h-est">Estadísticas</h1>
+  <p class="sub">Cuánto dictas y cuánto tiempo te ahorra.</p>
+  <div id="estVacio" hidden></div>
+  <div id="estCuerpo" hidden>
+    <div class="card"><span class="cifra" id="heroPal" style="font-size:40px">—</span><span class="mut peq" id="heroSub"></span></div>
+    <h2 class="k">Esta semana</h2>
+    <div class="rejilla cuatro" id="estKpi"></div>
+    <h2 class="k">Palabras por día</h2>
+    <div class="card"><div class="grafico">
+      <svg id="svgDias" viewBox="0 0 720 210" preserveAspectRatio="none" role="img" aria-label="Palabras dictadas por día"></svg>
+      <div class="tip" id="tipDias"></div></div>
+      <p class="mut peq" id="notaDias" style="margin:var(--s2) 0 0"></p></div>
+    <h2 class="k">Dónde dictas</h2>
+    <div class="card"><div class="tabla-caja"><table>
+      <thead><tr><th>Aplicación</th><th class="n">Dictados</th><th class="n">Palabras</th></tr></thead>
+      <tbody id="tbApps"></tbody></table></div></div>
+    <h2 class="k">Qué tan bien funciona</h2>
+    <div class="card" id="efectividad"></div>
+  </div>
+</section>
 
-  <!-- HISTORIAL -->
-  <section id="historial">
-    <h1>Historial</h1>
-    <p class="sub">Lo que has dictado. Nunca se guarda el audio, solo el texto.</p>
-    <div class="card"><div class="scroll"><table>
-      <thead><tr><th style="width:118px">Cuándo</th><th style="width:110px">Dónde</th>
-      <th>Texto</th><th style="width:60px">Pal.</th>
-      <th style="width:78px" title="Desde que sueltas la tecla hasta que aparece el texto">Tardó</th></tr></thead>
-      <tbody id="tbHist"></tbody></table></div></div>
-  </section>
+<!-- ============ AJUSTES ============ -->
+<section id="ajustes" aria-labelledby="h-aju">
+  <h1 id="h-aju">Ajustes</h1>
+  <p class="sub">Atajos, micrófono y comportamiento. Dilo aplica los cambios solo, sin reiniciarlo.</p>
+  <h2 class="k" style="margin-top:0">Atajos</h2>
+  <div class="card">
+    <div class="fila"><div class="et"><b>Tecla para dictar</b><span>Mantenla presionada mientras hablas. Ctrl derecho no lo usa ninguna app por sí solo.</span></div>
+      <div class="lista" id="aAtajo"></div></div>
+    <div class="fila"><div class="et"><b>Manos libres</b><span>La misma tecla + Espacio. Cada frase se escribe al hacer una pausa.</span></div>
+      <kbd id="aHF"></kbd></div>
+    <div class="fila"><div class="et"><b>Pegar de nuevo el último dictado</b><span>En cualquier app, donde esté el cursor. Se cambia en config.toml.</span></div>
+      <kbd id="aRepegar"></kbd></div>
+    <div class="fila"><div class="et"><b>Pausa que cierra una frase</b><span>En manos libres. Menos de 0,9 s parte frases por la mitad.</span></div>
+      <div class="lista" id="aSilencio"></div></div>
+  </div>
+  <h2 class="k">Micrófono</h2>
+  <div class="card">
+    <div class="fila"><div class="et"><b>Entrada</b><span>Se prefiere WASAPI: es la que abre el aparato de verdad y enciende su luz.</span></div>
+      <div class="lista ancha" id="aMic"></div></div>
+  </div>
+  <h2 class="k">Comportamiento</h2>
+  <div class="card">
+    <div class="fila"><div class="et"><b id="l-mus">Pausar la música al dictar</b><span>Spotify, YouTube, VLC… y se reanuda al terminar.</span></div>
+      <button class="sw" id="swMusica" role="switch" aria-labelledby="l-mus"></button></div>
+    <div class="fila"><div class="et"><b id="l-orb">Orbe en pantalla</b><span>Indicador flotante que sigue al cursor entre monitores.</span></div>
+      <button class="sw" id="swOrbe" role="switch" aria-labelledby="l-orb"></button></div>
+    <div class="fila"><div class="et"><b id="l-cmd">Modo comando</b><span>«hazlo más corto» reescribe lo anterior en vez de escribirse.</span></div>
+      <button class="sw" id="swCmd" role="switch" aria-labelledby="l-cmd"></button></div>
+  </div>
+  <h2 class="k">Archivos</h2>
+  <div class="acciones">
+    <button class="btn sec" id="aCarpeta">Abrir la carpeta</button>
+    <button class="btn sec" id="aRegistro">Ver el registro</button>
+  </div>
+  <div class="guardar" id="aGuardar" hidden>
+    <span class="msg">Tienes cambios sin guardar en los ajustes.</span>
+    <button class="btn sec sm" id="aDescartar">Descartar</button>
+    <button class="btn sm" id="aGuardarBtn">Guardar</button>
+  </div>
+</section>
 
-  <!-- GASTO -->
-  <section id="gasto">
-    <h1>Gasto</h1>
-    <p class="sub">Coste real, medido llamada a llamada.</p>
-    <div class="metricas" id="metricas"></div>
-    <div id="ahorro"></div>
-    <h2>Por día</h2>
-    <div class="card"><div class="scroll"><table>
-      <thead><tr><th>Día</th><th class="num">Dictados</th><th class="num">Palabras</th>
-      <th class="num">Audio</th><th class="num">Coste</th></tr></thead>
-      <tbody id="tbGasto"></tbody></table></div></div>
-  </section>
+<!-- ============ MI CUENTA ============ -->
+<section id="cuenta" aria-labelledby="h-cta">
+  <h1 id="h-cta">Mi cuenta</h1>
+  <p class="sub">Tu llave de OpenRouter, lo que te queda de saldo, lo que ha costado dictar y lo que te has ahorrado.</p>
+  <div class="card" id="cLlave" style="margin-bottom:var(--s3)"><p class="k">Llave de OpenRouter</p><p class="cargando">Cargando…</p></div>
+  <div class="rejilla-2" style="margin-bottom:var(--s3)">
+    <div class="card" id="cSaldo"><p class="k">Saldo disponible</p><p class="cargando">Consultando a OpenRouter…</p></div>
+    <div class="card dest" id="cAhorro"><p class="k">Lo que te has ahorrado</p><p class="cargando">Calculando…</p></div>
+  </div>
+  <h2 class="k">Lo que ha costado dictar</h2>
+  <div class="rejilla cuatro" id="cGasto"></div>
+  <p class="mut peq" id="cNota" style="margin:var(--s3) 0 0"></p>
+</section>
 </main>
 
-<div class="fin">
-  <div class="msg" id="msg"></div>
-  <button class="b" id="btnGuardar">Guardar cambios</button>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="velo" id="velo" hidden>
+  <div class="dialogo" role="alertdialog" aria-modal="true" aria-labelledby="dlgT" aria-describedby="dlgP">
+    <h3 id="dlgT"></h3><p id="dlgP"></p>
+    <div class="acciones"><button class="btn sec sm" id="dlgNo">Cancelar</button><button class="btn sm" id="dlgSi">Aceptar</button></div>
+  </div>
 </div>
 
 <script>
-const py = {};
-let estadoActual = {}, dicc = {terminos:[], snippets:[]}, sucio = false;
+"use strict";
+const api = () => window.pywebview.api;
+const $ = id => document.getElementById(id);
+// Escapa lo que va dentro de un atributo o de un nodo HTML.
+const esc = v => String(v??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const nf = new Intl.NumberFormat("es-CO");
+const usd = (x, dec=2) => "US$" + new Intl.NumberFormat("es-CO",{minimumFractionDigits:dec,maximumFractionDigits:dec}).format(x||0);
+const usdAuto = x => usd(x, x>0 && x<0.1 ? 3 : 2);
+const segs = x => new Intl.NumberFormat("es-CO",{maximumFractionDigits:1}).format(x||0)+" s";
+const CHEVRON = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>`;
+let estadoActual = {};
 
-// Espera a que el puente con Python esté REALMENTE listo.
-// Comprobar solo que exista window.pywebview.api no basta: ese objeto aparece
-// antes de que se le adjunten los métodos, y llamarlos entonces revienta con
-// "estado is not a function". Hay que comprobar un método concreto.
+// Espera a que el puente con Python esté REALMENTE listo: el objeto api
+// aparece antes de que se le adjunten los métodos.
 function esperarApi(limite=15000){
-  const listo = () => window.pywebview && window.pywebview.api
-                      && typeof window.pywebview.api.estado === "function";
-  return new Promise((resolver, rechazar)=>{
-    if(listo()) return resolver();
-    window.addEventListener("pywebviewready", ()=>{ if(listo()) resolver(); });
+  const listo = () => window.pywebview && window.pywebview.api && typeof window.pywebview.api.estado === "function";
+  return new Promise((ok, mal)=>{
+    if(listo()) return ok();
+    window.addEventListener("pywebviewready", ()=>{ if(listo()) ok(); });
     const t0 = Date.now();
     const t = setInterval(()=>{
-      if(listo()){ clearInterval(t); resolver(); }
-      else if(Date.now()-t0 > limite){
-        clearInterval(t);
-        rechazar(new Error("El puente con Python no respondió."));
-      }
+      if(listo()){ clearInterval(t); ok(); }
+      else if(Date.now()-t0 > limite){ clearInterval(t); mal(new Error("El puente con Python no respondió.")); }
     }, 30);
   });
 }
-function msg(texto, clase=""){
-  const m=document.getElementById("msg"); m.textContent=texto; m.className="msg "+clase;
-  if(texto) setTimeout(()=>{ if(m.textContent===texto){m.textContent="";m.className="msg"} },4000);
+
+// --- aviso flotante ---
+let toastT = 0;
+function aviso(texto, clase=""){
+  const t = $("toast"); t.textContent = texto; t.className = "on "+clase;
+  clearTimeout(toastT); toastT = setTimeout(()=>t.className = clase, clase==="mal" ? 6000 : 3200);
 }
-function marcarSucio(){ sucio=true; msg("Hay cambios sin guardar."); }
 
-// --- navegación ---
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
-  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
-  document.querySelectorAll("section").forEach(x=>x.classList.remove("on"));
-  b.classList.add("on");
-  document.getElementById(b.dataset.t).classList.add("on");
-  if(b.dataset.t==="estadisticas") cargarEstadisticas();
-  if(b.dataset.t==="historial") cargarHistorial();
-  if(b.dataset.t==="gasto") cargarGasto();
-});
-
-// --- interruptores ---
-function sw(id, valor){
-  const e=document.getElementById(id);
-  e.classList.toggle("on", !!valor);
-  e.onclick=()=>{ e.classList.toggle("on"); marcarSucio(); };
-}
-const swOn = id => document.getElementById(id).classList.contains("on");
-
-// --- carga ---
-async function cargarEstado(){
-  const s = await window.pywebview.api.estado();
-  estadoActual = s;
-  if(s.error){ msg(s.error,"mal"); return; }
-
-  document.getElementById("estado").innerHTML =
-    `<span class="punto ${s.corriendo?"si":"no"}"></span>` +
-    (s.corriendo ? "Dilo está activo" : "Dilo no está corriendo");
-
-  const bonito = {rctrl:"Ctrl derecho", capslock:"Bloq Mayús", rshift:"Shift derecho",
-                  "ctrl+shift":"Ctrl+Shift", "ctrl+win":"Ctrl+Win", f13:"F13"};
-  document.getElementById("vAtajo").textContent = bonito[s.atajo]||s.atajo;
-  document.getElementById("vHF").textContent = (bonito[s.atajo]||s.atajo)+" + Espacio";
-  document.getElementById("vAsr").textContent = s.modelo_asr;
-  document.getElementById("vPul").textContent = s.modelo_pulido || "desactivado";
-
-  document.getElementById("avisoClave").innerHTML = s.tiene_clave ? "" :
-    `<div class="aviso"><b>Falta la clave de OpenRouter.</b> Sin ella no se
-     puede transcribir. Ponla en la pestaña <b>Dictado</b>.</div>`;
-  document.getElementById("claveNota").textContent = s.tiene_clave
-    ? `Guardada (${s.clave_pista}). Escribe una nueva para reemplazarla.`
-    : "Se guarda en el archivo .env, nunca sale de tu equipo";
-
-  document.getElementById("sAtajo").value = s.atajo;
-  sw("swMusica", s.pausar_musica); sw("swOrbe", s.orbe); sw("swCmd", s.command_mode);
-
-  const mics = await window.pywebview.api.microfonos();
-  const sel = document.getElementById("sMic");
-  mics.forEach(m=>{
-    const o=document.createElement("option");
-    o.value=m.nombre; o.textContent=`${m.nombre} — ${m.api} @ ${m.hz} Hz`;
-    sel.appendChild(o);
+// --- diálogo de confirmación propio (nada de confirm()) ---
+function confirmar(titulo, texto, si="Borrar"){
+  return new Promise(res=>{
+    const velo=$("velo"), bSi=$("dlgSi"), bNo=$("dlgNo"), previo=document.activeElement;
+    $("dlgT").textContent=titulo; $("dlgP").textContent=texto; bSi.textContent=si;
+    bSi.className = "btn sm" + (si==="Borrar"||si==="Desconectar" ? " peligro" : "");
+    velo.hidden=false; bNo.focus();
+    const fin = v => { velo.hidden=true; document.removeEventListener("keydown", tecla); previo && previo.focus(); res(v); };
+    const tecla = e => {
+      if(e.key==="Escape") fin(false);
+      if(e.key==="Tab"){ e.preventDefault(); (document.activeElement===bSi?bNo:bSi).focus(); }
+    };
+    document.addEventListener("keydown", tecla);
+    bSi.onclick=()=>fin(true); bNo.onclick=()=>fin(false);
+    velo.onclick=e=>{ if(e.target===velo) fin(false); };
   });
-  sel.value = s.microfono.startsWith("(") ? "" : s.microfono;
-  sel.onchange = marcarSucio;
-  document.getElementById("sAtajo").onchange = marcarSucio;
-  document.getElementById("sSilencio").onchange = marcarSucio;
-  document.getElementById("iClave").oninput = marcarSucio;
 }
 
-// --- diccionario ---
-// Escapa lo que va dentro de un atributo o de un nodo HTML.
-const esc = v => String(v??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+// --- botón ocupado: misma medida, otro texto ---
+async function ocupado(btn, texto, fn){
+  const antes = btn.textContent; btn.disabled = true; btn.textContent = texto;
+  try { return await fn(); } finally { btn.disabled = false; if(btn.textContent===texto) btn.textContent = antes; }
+}
 
+// --- lista desplegable propia (patrón WAI-ARIA listbox) ---
+let listaN = 0;
+function crearLista(cont, etiqueta, opciones, valor, alCambiar){
+  const id = "lb"+(++listaN);
+  cont.innerHTML = `<button type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(etiqueta)}"><span></span>${CHEVRON}</button><ul role="listbox" id="${id}" tabindex="-1" aria-label="${esc(etiqueta)}" hidden></ul>`;
+  const btn = cont.querySelector("button"), ul = cont.querySelector("ul"), span = btn.querySelector("span");
+  let ops = opciones, actual = valor, activa = 0;
+  const pintar = () => {
+    ul.innerHTML = ops.map((o,i)=>`<li role="option" id="${id}-${i}" aria-selected="${o.v===actual}" title="${esc(o.t)}">${esc(o.t)}</li>`).join("");
+    const sel = ops.find(o=>o.v===actual) || ops[0];
+    span.textContent = sel ? sel.t : "";
+    btn.title = sel ? sel.t : "";
+  };
+  const marcar = i => {
+    activa = Math.max(0, Math.min(ops.length-1, i));
+    ul.querySelectorAll("li").forEach((li,j)=>li.classList.toggle("activa", j===activa));
+    const li = ul.children[activa]; if(li){ ul.setAttribute("aria-activedescendant", li.id); li.scrollIntoView({block:"nearest"}); }
+  };
+  const abrir = () => { ul.hidden=false; btn.setAttribute("aria-expanded","true"); marcar(Math.max(0, ops.findIndex(o=>o.v===actual))); ul.focus(); };
+  const cerrar = (foco=true) => { ul.hidden=true; btn.setAttribute("aria-expanded","false"); if(foco) btn.focus(); };
+  const elegir = i => { const o=ops[i]; if(!o) return; const cambia = o.v!==actual; actual=o.v; pintar(); cerrar(); if(cambia) alCambiar && alCambiar(actual); };
+  btn.onclick = () => ul.hidden ? abrir() : cerrar();
+  btn.onkeydown = e => { if(["ArrowDown","ArrowUp","Enter"," "].includes(e.key)){ e.preventDefault(); abrir(); } };
+  ul.onkeydown = e => {
+    if(e.key==="ArrowDown"){ e.preventDefault(); marcar(activa+1); }
+    else if(e.key==="ArrowUp"){ e.preventDefault(); marcar(activa-1); }
+    else if(e.key==="Home"){ e.preventDefault(); marcar(0); }
+    else if(e.key==="End"){ e.preventDefault(); marcar(ops.length-1); }
+    else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); elegir(activa); }
+    else if(e.key==="Escape"||e.key==="Tab"){ e.preventDefault(); cerrar(); }
+  };
+  ul.onclick = e => { const li=e.target.closest("li"); if(li) elegir([...ul.children].indexOf(li)); };
+  ul.onmousemove = e => { const li=e.target.closest("li"); if(li) marcar([...ul.children].indexOf(li)); };
+  document.addEventListener("pointerdown", e => { if(!ul.hidden && !cont.contains(e.target)) cerrar(false); });
+  pintar();
+  return { get valor(){ return actual; }, poner(v){ actual=v; pintar(); }, opciones(n){ ops=n; pintar(); } };
+}
+
+// --- interruptor ---
+function sw(id, valor, alCambiar){
+  const e=$(id); e.setAttribute("aria-checked", valor ? "true" : "false");
+  e.onclick=()=>{ e.setAttribute("aria-checked", e.getAttribute("aria-checked")==="true" ? "false" : "true"); alCambiar && alCambiar(); };
+}
+const swOn = id => $(id).getAttribute("aria-checked")==="true";
+
+// --- fechas ---
+function cuando(iso){
+  if(!iso) return "";
+  const d = new Date(iso), hoy = new Date();
+  const hh = d.toLocaleTimeString("es-CO",{hour:"2-digit",minute:"2-digit",hour12:false});
+  const dia = x => new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();
+  const dif = Math.round((dia(hoy)-dia(d))/86400000);
+  if(dif===0) return "hoy "+hh;
+  if(dif===1) return "ayer "+hh;
+  return `${d.getDate()}/${d.getMonth()+1} · ${hh}`;
+}
+const appNombre = a => (a||"").replace(/\.exe$/i,"").replace(/\.Root$/,"") || "—";
+function vacio(titulo, texto){ return `<div class="card vacio"><b>${esc(titulo)}</b><span>${esc(texto)}</span></div>`; }
+function errorCaja(texto){ return `<div class="error-caja">${esc(texto)}</div>`; }
+
+// ================= navegación =================
+const cargas = {};
+function ir(t){
+  document.querySelectorAll(".nl").forEach(b=>{ if(b.dataset.t===t) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
+  document.querySelectorAll("main > section").forEach(s=>s.classList.toggle("on", s.id===t));
+  document.querySelector("main").scrollTop = 0;
+  cargas[t] && cargas[t]();
+}
+document.querySelectorAll(".nl").forEach(b=>b.onclick=()=>ir(b.dataset.t));
+
+// ================= estado (barra lateral) =================
+async function cargarEstado(){
+  const s = await api().estado();
+  estadoActual = s;
+  if(s.error){ aviso(s.error,"mal"); return s; }
+  $("estado").innerHTML = `<span class="punto ${s.corriendo?"si":"no"}"></span>` + (s.corriendo ? "Dilo está activo" : "Dilo no está corriendo");
+  $("avisoClave").innerHTML = s.tiene_clave ? "" :
+    `<div class="aviso"><b>Falta la llave de OpenRouter.</b> Sin ella no se puede transcribir. Conéctala en <a href="#" id="irCuenta">Mi cuenta</a>.</div>`;
+  const ic = $("irCuenta"); if(ic) ic.onclick = e => { e.preventDefault(); ir("cuenta"); };
+  return s;
+}
+const BONITO = {rctrl:"Ctrl derecho", capslock:"Bloq Mayús", rshift:"Shift derecho", "ctrl+shift":"Ctrl + Shift", "ctrl+win":"Ctrl + Win", f13:"F13"};
+const bonitoAtajo = a => BONITO[a] || (a||"").split("+").map(p=>p.length===1?p.toUpperCase():p[0].toUpperCase()+p.slice(1)).join(" + ");
+
+// ================= INICIO =================
+async function cargarInicio(){
+  const [ini] = await Promise.all([api().inicio(), cargarFallidosNav()]);
+  const s = estadoActual;
+  $("inicioSub").textContent = `Mantén ${bonitoAtajo(s.atajo||"rctrl")} para dictar. Desde aquí ves cómo va todo y recuperas lo último que dijiste.`;
+  const u = ini.ultimo;
+  const card = $("ultimoCard");
+  if(!u){
+    card.className = "card vacio"; card.innerHTML = `<b>Todavía no has dictado nada</b><span>Mantén ${esc(bonitoAtajo(s.atajo||"rctrl"))}, habla y suelta. Lo que digas aparece aquí.</span>`;
+  } else {
+    card.className = "card";
+    card.innerHTML = `<p class="k">Último dictado · ${esc(appNombre(u.app))} · ${esc(cuando(u.creado))}</p>
+      <p class="texto corto" style="font-size:15px">${esc(u.final)}</p>
+      <div class="acciones"><button class="btn" id="uCopiar">Copiar</button>
+      ${s.repegar ? `<span class="mut peq">o pulsa <kbd>${esc(bonitoAtajo(s.repegar))}</kbd> en cualquier app para pegarlo otra vez</span>` : ""}</div>`;
+    $("uCopiar").onclick = () => copiar(u.final, $("uCopiar"));
+  }
+  const w = ini.semana || {};
+  const cajas = [
+    [nf.format(w.dictados||0), "dictados en 7 días"],
+    [String(ini.fallidos||0), ini.fallidos ? "fallidos por recuperar" : "fallidos por recuperar", ini.fallidos ? "var(--bad)" : "var(--ok)"],
+    [w.respaldo ? `${w.respaldo_pct} %` : "0 %", `de las veces respondió el modelo de respaldo`],
+    [w.p50_s ? segs(w.p50_s) : "—", w.p90_s ? `tiempo típico · ${segs(w.p90_s)} los más lentos` : "tiempo típico"],
+  ];
+  $("inicioKpi").innerHTML = cajas.map(([v,t,c])=>`<div class="card"><span class="cifra"${c?` style="color:${c}"`:""}>${esc(v)}</span><span class="mut peq">${esc(t)}</span></div>`).join("");
+
+  const salud = [];
+  if(ini.fallidos) salud.push(["no", `${ini.fallidos} dictado${ini.fallidos===1?"":"s"} sin transcribir. Puedes reintentarlo${ini.fallidos===1?"":"s"} en Fallidos.`]);
+  else salud.push(["si", "No hay dictados pendientes de recuperar."]);
+  if(w.dictados && w.p90_s > 6) salud.push(["ac", `Algunos dictados tardan: el 10 % más lento pasa de ${segs(w.p90_s)}.`]);
+  else if(w.dictados) salud.push(["si", `La transcripción responde rápido: ${segs(w.p50_s)} lo típico.`]);
+  if(w.respaldo) salud.push(["ac", `El modelo principal se demoró y entró el de respaldo en ${w.respaldo} de ${w.medidos} dictados.`]);
+  $("inicioSalud").innerHTML = `<p class="k">Salud de la transcripción</p>` +
+    salud.map(([c,t])=>`<div class="linea"><span class="punto ${c}"></span><span>${esc(t)}</span></div>`).join("") +
+    `<div class="acciones" style="margin-top:var(--s3)"><button class="btn sec" id="iFall">Ver fallidos (${ini.fallidos||0})</button></div>`;
+  $("iFall").onclick = () => ir("fallidos");
+  cargarSaldoInicio();
+}
+async function cargarSaldoInicio(){
+  const c = await api().cuenta();
+  cacheCuenta = c;
+  const el = $("inicioSaldo"), s = c.saldo || {};
+  if(s.error){
+    el.innerHTML = `<p class="k">Saldo de OpenRouter</p><p class="mut" style="margin:0 0 var(--s3)">${esc(s.error)}</p><button class="btn sec" id="iCta">Ver mi cuenta</button>`;
+  } else {
+    const pct = s.cargado ? Math.max(1, Math.round(s.disponible/s.cargado*100)) : 0;
+    const bajo = s.disponible < c.umbral;
+    el.innerHTML = `<p class="k">Saldo de OpenRouter</p>
+      <span class="cifra" style="display:inline${bajo?";color:var(--bad)":""}">${usd(s.disponible)}</span> <span class="mut peq num">de ${usd(s.cargado,0)} cargados</span>
+      <div class="barra-p" role="img" aria-label="Queda el ${pct} %"><div style="width:${pct}%${bajo?";background:var(--bad)":""}"></div></div>
+      <p class="mut peq" style="margin:0 0 var(--s3)">${bajo ? "Recarga pronto: con poco saldo los dictados fallan." : `Te aviso en la bandeja si baja de ${usd(c.umbral,0)}.`}</p>
+      <button class="btn sec" id="iCta">Ver mi cuenta</button>`;
+  }
+  $("iCta").onclick = () => ir("cuenta");
+}
+cargas.inicio = cargarInicio;
+
+async function copiar(texto, btn){
+  const r = await api().copiar(texto);
+  if(r.error){ aviso(r.error,"mal"); return; }
+  if(btn){ const a=btn.textContent; btn.textContent="Copiado"; setTimeout(()=>{ if(btn.textContent==="Copiado") btn.textContent=a; }, 1600); }
+  else aviso("Copiado al portapapeles.","ok");
+}
+
+// ================= HISTORIAL =================
+let hApp, hRango, hFilas = [], hBusqT = 0, hPedido = 0;
+function iniciarHistorial(){
+  hApp = crearLista($("hApp"), "Aplicación", [{v:"",t:"Todas las apps"}], "", ()=>cargarHistorial());
+  hRango = crearLista($("hRango"), "Fecha", [{v:"todo",t:"Todo"},{v:"hoy",t:"Hoy"},{v:"7",t:"Últimos 7 días"},{v:"30",t:"Últimos 30 días"}], "todo", ()=>cargarHistorial());
+  $("hBuscar").oninput = () => { clearTimeout(hBusqT); hBusqT = setTimeout(()=>cargarHistorial(), 220); };
+  $("hMas").onclick = () => cargarHistorial(true);
+}
+async function cargarHistorial(mas=false){
+  const pedido = ++hPedido;
+  const lista = $("hLista");
+  if(!mas){ lista.innerHTML = `<p class="cargando">Cargando…</p>`; }
+  if(!mas){
+    api().apps_historial().then(apps => hApp.opciones([{v:"",t:"Todas las apps"}, ...apps.map(a=>({v:a,t:appNombre(a)}))]));
+  }
+  const antes = mas && hFilas.length ? hFilas[hFilas.length-1].id : 0;
+  const r = await api().historial($("hBuscar").value, hApp.valor, hRango.valor, 40, antes);
+  if(pedido !== hPedido) return;            // llegó tarde: ya se pidió otra cosa
+  if(r.error){ lista.innerHTML = errorCaja("No pude leer el historial: "+r.error); return; }
+  hFilas = mas ? hFilas.concat(r.filas) : r.filas;
+  $("hMas").hidden = !r.hay_mas;
+  if(!hFilas.length){
+    const filtrado = $("hBuscar").value.trim() || hApp.valor || hRango.valor!=="todo";
+    lista.innerHTML = filtrado ? vacio("Nada coincide", "Prueba con otra palabra o quita los filtros.")
+                               : vacio("Todavía no has dictado nada", "Lo que dictes aparece aquí, con la app y la hora.");
+    return;
+  }
+  const q = $("hBuscar").value.trim();
+  const resaltar = t => {
+    const e = esc(t);
+    if(!q) return e;
+    const qq = esc(q).replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    return e.replace(new RegExp(qq,"gi"), m=>`<mark>${m}</mark>`);
+  };
+  const html = (mas ? r.filas : hFilas).map(d=>{
+    const ms = d.t_total_ms||0;
+    const cambio = d.crudo && d.crudo !== d.final;
+    return `<div class="card" data-id="${d.id}">
+      <div class="meta"><b class="num peq">${esc(cuando(d.creado))}</b><span class="chip">${esc(appNombre(d.app))}</span>
+        <span class="chip num">${esc(segs(d.audio_s))} de audio</span>${ms?`<span class="mut peq num">tardó ${esc(segs(ms/1000))}</span>`:""}</div>
+      <p class="texto corto" title="Clic para ver entero">${resaltar(d.final)}</p>
+      <div class="crudo" hidden><p class="k" style="margin-top:var(--s2)">Lo que oyó el reconocedor</p><p class="texto mut">${esc(d.crudo)}</p></div>
+      <div class="corregir" hidden></div>
+      <div class="acciones"><button class="btn sec sm" data-a="copiar">Copiar</button>
+        <button class="btn sec sm" data-a="mal">Salió mal</button>
+        ${cambio?`<button class="btn sec sm" data-a="crudo" aria-expanded="false">Ver original</button>`:""}</div></div>`;
+  }).join("");
+  if(mas) lista.insertAdjacentHTML("beforeend", html); else lista.innerHTML = html;
+}
+$("hLista").addEventListener("click", e=>{
+  const card = e.target.closest(".card[data-id]"); if(!card) return;
+  const d = hFilas.find(x=>x.id===+card.dataset.id); if(!d) return;
+  const txt = e.target.closest(".texto.corto, .texto:not(.mut)");
+  if(txt && !e.target.closest("button") && !window.getSelection().toString()) txt.classList.toggle("corto");
+  const b = e.target.closest("button[data-a]"); if(!b) return;
+  if(b.dataset.a==="copiar") copiar(d.final, b);
+  if(b.dataset.a==="crudo"){
+    const c = card.querySelector(".crudo"); c.hidden = !c.hidden;
+    b.setAttribute("aria-expanded", String(!c.hidden)); b.textContent = c.hidden ? "Ver original" : "Ocultar original";
+  }
+  if(b.dataset.a==="mal") abrirCorreccion(card, d);
+});
+// Doble clic en una palabra del dictado: se propone como «la que salió mal».
+$("hLista").addEventListener("dblclick", e=>{
+  const card = e.target.closest(".card[data-id]"); if(!card || !e.target.closest(".texto")) return;
+  const palabra = window.getSelection().toString().trim().replace(/^[¿¡"«(]+|[.,;:!?"»)]+$/g,"");
+  if(!palabra) return;
+  const d = hFilas.find(x=>x.id===+card.dataset.id);
+  abrirCorreccion(card, d, palabra);
+});
+function abrirCorreccion(card, d, palabra=""){
+  const c = card.querySelector(".corregir");
+  if(!c.hidden && !palabra){ c.hidden = true; return; }
+  c.hidden = false;
+  c.innerHTML = `<div class="caja-sec"><p class="k">Esta palabra salió mal</p>
+    <div class="fila-form">
+      <label><span class="oculto">Palabra que salió mal</span><input class="campo" data-c="mal" placeholder="Lo que escribió (doble clic en el texto)" value="${esc(palabra)}"></label>
+      <label><span class="oculto">Palabra correcta</span><input class="campo" data-c="bien" placeholder="Lo que debía escribir"></label>
+      <button class="btn" data-c="ok">Agregar al diccionario</button>
+    </div>
+    <p class="mut peq" data-c="nota" style="margin:10px 0 0">Dilo la corrige desde el próximo dictado. Si la palabra correcta ya está en el diccionario, se le añade esta forma mal oída.</p></div>`;
+  const mal = c.querySelector('[data-c="mal"]'), bien = c.querySelector('[data-c="bien"]'), ok = c.querySelector('[data-c="ok"]');
+  (palabra ? bien : mal).focus();
+  const enviar = () => ocupado(ok, "Guardando…", async ()=>{
+    const r = await api().corregir_palabra(mal.value, bien.value);
+    if(r.error){ aviso(r.error,"mal"); return; }
+    c.querySelector('[data-c="nota"]').textContent = r.ya_estaba
+      ? `«${mal.value.trim()}» ya estaba como forma mal oída de «${r.termino}».`
+      : r.nuevo ? `Listo: «${r.termino}» es un término nuevo y «${mal.value.trim()}» se corregirá solo.`
+                : `Listo: «${mal.value.trim()}» se corregirá a «${r.termino}».`;
+    ok.textContent = "Agregado"; ok.disabled = true;
+    dicCargado = false;
+  });
+  ok.onclick = enviar;
+  [mal,bien].forEach(i=>i.onkeydown = e => { if(e.key==="Enter") enviar(); });
+}
+cargas.historial = () => cargarHistorial();
+
+// ================= FALLIDOS =================
+let fItems = [];
+async function cargarFallidosNav(){
+  try{
+    const r = await api().fallidos();
+    fItems = r.items || [];
+    const n = fItems.filter(f=>f.estado!=="recuperado").length;
+    const b = $("nFallidos"); b.hidden = !n; b.textContent = n;
+    return r;
+  }catch(e){ return {items:[]}; }
+}
+async function cargarFallidos(){
+  const r = await cargarFallidosNav();
+  const lista = $("fLista");
+  if(r.error){ lista.innerHTML = errorCaja("No pude leer la carpeta de fallidos: "+r.error); return; }
+  $("fSub").textContent = `Cuando un dictado no se puede transcribir, el audio se guarda aquí. Sobrevive a un reinicio y se borra solo a los ${r.dias||7} días.`;
+  const pend = fItems.filter(f=>f.estado!=="recuperado");
+  $("fTodos").hidden = pend.length < 2;
+  $("fTodos").textContent = `Reintentar todos (${pend.length})`;
+  if(!fItems.length){ lista.innerHTML = vacio("No hay dictados fallidos", "Todo lo que has dictado se transcribió bien."); return; }
+  lista.innerHTML = fItems.map(f=>{
+    const rec = f.estado==="recuperado";
+    return `<div class="card" data-id="${esc(f.id)}">
+      <div class="meta"><b class="num peq">${esc(cuando(f.creado))}</b><span class="chip">${esc(appNombre(f.app))}</span>
+        <span class="chip num">${esc(segs(f.audio_s))}</span>
+        ${rec ? `<span class="bien">Recuperado</span>` : `<span class="alerta" title="${esc(f.error)}">${esc(f.motivo)}</span>`}
+        ${f.intentos ? `<span class="mut peq">${f.intentos} reintento${f.intentos===1?"":"s"}</span>` : ""}</div>
+      ${rec ? `<p class="texto recuperado">${esc(f.texto)}</p>
+        <div class="acciones"><button class="btn sm" data-a="copiar">Copiar</button><button class="btn sec sm" data-a="escuchar">Escuchar</button><button class="btn peligro sm" data-a="borrar">Quitar</button></div>`
+      : `<div class="acciones"><button class="btn sm" data-a="reintentar">Reintentar</button><button class="btn sec sm" data-a="escuchar">Escuchar</button><button class="btn peligro sm" data-a="borrar">Borrar</button></div>`}
+    </div>`;
+  }).join("");
+}
+let sonando = null;
+$("fLista").addEventListener("click", async e=>{
+  const b = e.target.closest("button[data-a]"); if(!b) return;
+  const card = b.closest(".card"), id = card.dataset.id, f = fItems.find(x=>x.id===id);
+  if(!f) return;
+  if(b.dataset.a==="copiar") copiar(f.texto, b);
+  if(b.dataset.a==="escuchar"){
+    const au = $("fAudio");
+    if(sonando===b){ au.pause(); b.textContent="Escuchar"; sonando=null; return; }
+    if(sonando) sonando.textContent="Escuchar";
+    const r = await api().audio_fallido(id);
+    if(r.error){ aviso(r.error,"mal"); return; }
+    au.src = r.url; au.play(); b.textContent = "Detener"; sonando = b;
+    au.onended = () => { b.textContent = "Escuchar"; sonando = null; };
+  }
+  if(b.dataset.a==="reintentar") await reintentar(id, b);
+  if(b.dataset.a==="borrar"){
+    const rec = f.estado==="recuperado";
+    if(!rec && !await confirmar("¿Borrar este dictado?", "Se borra el audio y no se puede recuperar. Si todavía lo necesitas, reinténtalo primero.")) return;
+    const r = await api().borrar_fallido(id);
+    if(r.error){ aviso(r.error,"mal"); return; }
+    aviso(rec ? "Quitado de la lista." : "Dictado borrado.","ok");
+    cargarFallidos();
+  }
+});
+async function reintentar(id, b){
+  return ocupado(b, "Transcribiendo…", async ()=>{
+    const r = await api().reintentar_fallido(id);
+    if(r.error){ aviso(r.error,"mal"); await cargarFallidos(); return false; }
+    aviso("Recuperado. Ya puedes copiarlo.","ok");
+    await cargarFallidos();
+    return true;
+  });
+}
+$("fTodos").onclick = async () => {
+  const b = $("fTodos");
+  const ids = fItems.filter(f=>f.estado!=="recuperado").map(f=>f.id);
+  let ok = 0;
+  await ocupado(b, "Transcribiendo…", async ()=>{
+    for(const id of ids){
+      const r = await api().reintentar_fallido(id);
+      if(r.ok) ok++;
+      else if(/saldo|llave/i.test(r.error||"")){ aviso(r.error,"mal"); break; }
+    }
+  });
+  await cargarFallidos();
+  if(ok) aviso(`Recuperados ${ok} de ${ids.length}.`, ok===ids.length ? "ok" : "");
+};
+cargas.fallidos = cargarFallidos;
+
+// ================= DICCIONARIO =================
+let dicCargado = false, dicSucio = false, dicDatos = null;
+function marcarDic(){ dicSucio = true; $("dGuardar").hidden = false; }
 function filaTerm(t){
   const tr=document.createElement("tr");
   // `id` y `app` viajan de vuelta tal cual: así guardar solo toca el bloque
@@ -403,290 +814,324 @@ function filaTerm(t){
   if(Number.isInteger(t.id)) tr.dataset.id = t.id;
   tr.dataset.app = t.app || "";
   tr.innerHTML =
-    `<td><input type="text" value="${esc(t.escribe)}" style="min-width:0;width:100%"></td>
-     <td><input type="text" value="${esc((t.suena||[]).join(", "))}" placeholder="cómo suena mal, con comas" style="min-width:0;width:100%"></td>
-     <td><input type="text" value="${esc(t.nota)}" placeholder="cuándo sí y cuándo no (opcional)" style="min-width:0;width:100%"></td>
-     <td><button class="b gris" style="padding:5px 10px" aria-label="Quitar término">✕</button></td>`;
-  tr.querySelectorAll("input").forEach(i=>i.oninput=marcarSucio);
-  tr.querySelector("button").onclick=()=>{tr.remove();marcarSucio()};
+    `<td><input class="campo" aria-label="Se escribe" value="${esc(t.escribe)}"></td>
+     <td><input class="campo" aria-label="Se oye como" value="${esc((t.suena||[]).join(", "))}" placeholder="cómo suena mal, con comas"></td>
+     <td><input class="campo" aria-label="Nota para el pulido" value="${esc(t.nota)}" placeholder="cuándo sí y cuándo no (opcional)" title="${esc(t.nota)}"></td>
+     <td><button class="btn peligro icono" aria-label="Quitar este término" title="Quitar">${XICON}</button></td>`;
+  tr.querySelectorAll("input").forEach(i=>i.oninput=marcarDic);
+  tr.querySelector("button").onclick=()=>{ tr.remove(); marcarDic(); };
   return tr;
 }
 function filaSnip(s){
   const tr=document.createElement("tr");
   if(Number.isInteger(s.id)) tr.dataset.id = s.id;
   tr.innerHTML =
-    `<td><input type="text" value="${esc(s.digo)}" style="min-width:0;width:100%"></td>
-     <td><input type="text" value="${esc(s.escribe)}" style="min-width:0;width:100%"></td>
-     <td><button class="b gris" style="padding:5px 10px" aria-label="Quitar snippet">✕</button></td>`;
-  tr.querySelectorAll("input").forEach(i=>i.oninput=marcarSucio);
-  tr.querySelector("button").onclick=()=>{tr.remove();marcarSucio()};
+    `<td><input class="campo" aria-label="Si digo" value="${esc(s.digo)}"></td>
+     <td><input class="campo" aria-label="Escribe" value="${esc(s.escribe)}"></td>
+     <td><button class="btn peligro icono" aria-label="Quitar este snippet" title="Quitar">${XICON}</button></td>`;
+  tr.querySelectorAll("input").forEach(i=>i.oninput=marcarDic);
+  tr.querySelector("button").onclick=()=>{ tr.remove(); marcarDic(); };
   return tr;
 }
-const addTerm = ()=>{document.getElementById("tbTerm").appendChild(filaTerm({}));marcarSucio()};
-const addSnip = ()=>{document.getElementById("tbSnip").appendChild(filaSnip({}));marcarSucio()};
-
-async function cargarDiccionario(){
-  const d = await window.pywebview.api.diccionario();
-  if(d.error) msg("diccionario.toml: "+d.error,"mal");
-  const bt=document.getElementById("tbTerm"), bs=document.getElementById("tbSnip");
+const XICON = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
+let pestDic = "term";
+function pestana(n){
+  pestDic = n;
+  [["term","p-term"],["snip","p-snip"],["apr","p-apr"]].forEach(([k,p])=>{
+    const t=$("tab-"+k); t.setAttribute("aria-selected", String(k===n)); t.tabIndex = k===n ? 0 : -1;
+    $(p).hidden = k!==n;
+  });
+  $("dNuevo").hidden = n==="apr";
+  $("dNuevo").textContent = n==="snip" ? "Nuevo snippet" : "Nuevo término";
+}
+document.querySelectorAll('#diccionario [role="tab"]').forEach((t,i,todas)=>{
+  t.onclick = () => pestana(t.id.slice(4));
+  t.onkeydown = e => {
+    const d = e.key==="ArrowRight" ? 1 : e.key==="ArrowLeft" ? -1 : 0;
+    if(d){ const s = todas[(i+d+todas.length)%todas.length]; s.focus(); pestana(s.id.slice(4)); }
+  };
+});
+$("dNuevo").onclick = () => {
+  const tb = pestDic==="snip" ? $("tbSnip") : $("tbTerm");
+  const tr = pestDic==="snip" ? filaSnip({}) : filaTerm({});
+  tb.appendChild(tr); tr.querySelector("input").focus(); marcarDic();
+};
+async function cargarDiccionario(forzar=false){
+  if(dicCargado && !forzar) return;
+  const d = await api().diccionario();
+  dicDatos = d; dicCargado = true; dicSucio = false; $("dGuardar").hidden = true;
+  $("dError").innerHTML = d.error ? `<div class="error-caja" style="margin-bottom:var(--s4)">diccionario.toml tiene un error y no lo puedo editar aquí: ${esc(d.error)}</div>` : "";
+  const bt=$("tbTerm"), bs=$("tbSnip");
   bt.innerHTML=""; bs.innerHTML="";
   (d.terminos||[]).forEach(t=>bt.appendChild(filaTerm(t)));
   (d.snippets||[]).forEach(s=>bs.appendChild(filaSnip(s)));
-
-  const ap=document.getElementById("aprendidos");
+  $("tab-term").textContent = `Términos (${(d.terminos||[]).length})`;
+  $("tab-snip").textContent = `Snippets (${(d.snippets||[]).length})`;
+  $("tab-apr").textContent = `Aprendidos (${(d.aprendidos||[]).length})`;
+  const ap = $("aprendidos");
   if((d.aprendidos||[]).length){
-    ap.className="";
-    ap.innerHTML = d.aprendidos.map((a,i)=>
-      `<div class="fila"><div class="et"><b>${esc(a.escribe)}</b>
-       <div class="chips">${a.suena.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}</div></div>
-       <span style="color:var(--muted);font-size:12.5px">${a.usos} usos</span>
-       <button class="b gris" data-i="${i}" data-bloquear="0">Borrar</button>
-       <button class="b gris" data-i="${i}" data-bloquear="1">No aprender esto</button></div>`).join("");
+    ap.innerHTML = `<p class="mut peq" style="margin:0 0 var(--s3)">Dilo los aprendió solo: el pulido corrigió lo mismo tres veces. Si uno está mal, bórralo o pide que no lo vuelva a aprender.</p>` +
+      d.aprendidos.map((a,i)=>`<div class="card"><div class="fila" style="padding:0"><div class="et"><b>${esc(a.escribe)}</b>
+        <div class="meta" style="margin:var(--s1) 0 0">${(a.suena||[]).map(s=>`<span class="chip">${esc(s)}</span>`).join("")}<span class="mut peq">${nf.format(a.usos||0)} usos</span></div></div>
+        <div class="acciones"><button class="btn sec sm" data-i="${i}" data-b="0">Borrar</button><button class="btn peligro" data-i="${i}" data-b="1">No aprender esto</button></div></div></div>`).join("");
     ap.querySelectorAll("button").forEach(b=>b.onclick=async ()=>{
-      const a=d.aprendidos[+b.dataset.i], bloquear=b.dataset.bloquear==="1";
-      const r=await window.pywebview.api.olvidar_aprendido(a.escribe, bloquear);
-      if(r.error){ msg(r.error,"mal"); return; }
-      msg(bloquear ? `No volveré a aprender «${a.escribe}».`
-                   : `Olvidado «${a.escribe}».`, "ok");
-      await cargarDiccionario();
+      const a=d.aprendidos[+b.dataset.i], bloquear=b.dataset.b==="1";
+      if(bloquear && !await confirmar(`¿No aprender «${a.escribe}»?`, `Lo quito y no lo vuelvo a aprender aunque el pulido lo corrija otra vez, en ninguna app.`, "No aprender")) return;
+      const r=await api().olvidar_aprendido(a.escribe, bloquear);
+      if(r.error){ aviso(r.error,"mal"); return; }
+      aviso(bloquear ? `No volveré a aprender «${a.escribe}».` : `Olvidado «${a.escribe}».`, "ok");
+      await cargarDiccionario(true);
     });
   } else {
-    ap.className="vacio";
-    ap.textContent="Todavía nada. Cuando el pulido corrija el mismo término tres veces, aparecerá aquí.";
+    ap.innerHTML = vacio("Todavía no ha aprendido nada", "Cuando el pulido corrija el mismo término tres veces, aparece aquí.");
   }
 }
-
-// ---------- estadisticas ----------
-const nf = new Intl.NumberFormat("es");
-
-function dur(seg){
-  if(seg < 60) return Math.round(seg)+" s";
-  if(seg < 3600) return Math.round(seg/60)+" min";
-  const h=Math.floor(seg/3600), m=Math.round((seg%3600)/60);
-  return h+" h"+(m?" "+m+" min":"");
-}
-
-// Barra con el extremo superior redondeado y la base recta: la base es el cero
-// y no debe curvarse, o parece que el dato flota.
-function pathBarra(x, y, w, h, r){
-  r = Math.min(r, w/2, h);
-  return `M${x},${y+h} L${x},${y+r} Q${x},${y} ${x+r},${y} `
-       + `L${x+w-r},${y} Q${x+w},${y} ${x+w},${y+r} L${x+w},${y+h} Z`;
-}
-
-function dibujarDias(serie){
-  const svg = document.getElementById("svgDias");
-  const tip = document.getElementById("tipDias");
-  svg.innerHTML = "";
-  const W=720, H=210, TOP=14, BASE=168, IZQ=44, DER=8;
-  const max = Math.max(1, ...serie.map(d=>d.palabras));
-  // Techo redondeado hacia arriba: una rejilla en 137 no la lee nadie.
-  const paso = Math.pow(10, Math.floor(Math.log10(max)));
-  const techo = Math.ceil(max/paso)*paso || 1;
-  const ns = "http://www.w3.org/2000/svg";
-  const add = (t,a) => { const e=document.createElementNS(ns,t);
-                         for(const k in a) e.setAttribute(k,a[k]); svg.appendChild(e); return e; };
-
-  // Rejilla: hairline solida, un paso por debajo de la superficie.
-  for(let i=0;i<=2;i++){
-    const v = techo*i/2, y = BASE - (BASE-TOP)*(i/2);
-    add("line",{x1:IZQ,y1:y,x2:W-DER,y2:y,class:"gl"});
-    const t = add("text",{x:IZQ-8,y:y+4,class:"ge","text-anchor":"end"});
-    t.textContent = nf.format(Math.round(v));
-  }
-
-  const banda = (W-DER-IZQ)/serie.length;
-  const ancho = Math.min(24, banda-2);          // tope 24px y 2px de aire
-  const iMax = serie.reduce((m,d,i)=>d.palabras>serie[m].palabras?i:m,0);
-
-  serie.forEach((d,i)=>{
-    const x = IZQ + banda*i + (banda-ancho)/2;
-    const h = d.palabras ? Math.max(2,(BASE-TOP)*(d.palabras/techo)) : 0;
-    if(h>0){
-      const b = add("path",{d:pathBarra(x,BASE-h,ancho,h,4),class:"barra",
-                            tabindex:"0",role:"listitem"});
-      const mostrar = () => {
-        // textContent y no innerHTML: la fecha viene de la base de datos.
-        tip.textContent = "";
-        const n=document.createElement("b"); n.textContent=nf.format(d.palabras)+" palabras";
-        const s2=document.createElement("span");
-        s2.textContent = new Date(d.dia+"T00:00").toLocaleDateString("es",
-                          {weekday:"long", day:"numeric", month:"short"})
-                          + ` · ${d.dictados} dictado${d.dictados===1?"":"s"}`;
-        tip.appendChild(n); tip.appendChild(s2);
-        const caja = svg.getBoundingClientRect();
-        const px = caja.width*(x+ancho/2)/W;
-        tip.style.left = Math.max(4, Math.min(caja.width-150, px-70))+"px";
-        tip.style.top  = Math.max(0, caja.height*(BASE-h)/H - 52)+"px";
-        tip.style.opacity = 1;
-      };
-      b.addEventListener("pointerenter", mostrar);
-      b.addEventListener("focus", mostrar);
-      b.addEventListener("pointerleave", ()=>tip.style.opacity=0);
-      b.addEventListener("blur", ()=>tip.style.opacity=0);
-      // Etiqueta directa SOLO en el maximo: una cifra sobre cada barra no la lee nadie.
-      if(i===iMax && d.palabras){
-        const l = add("text",{x:x+ancho/2,y:BASE-h-7,class:"ge","text-anchor":"middle"});
-        l.setAttribute("style","fill:var(--text);font-weight:600");
-        l.textContent = nf.format(d.palabras);
-      }
-    }
-    // Eje X: un dia de cada dos, para que no se pisen.
-    if(serie.length<=10 || i%2===0 || i===serie.length-1){
-      const e = add("text",{x:x+ancho/2,y:BASE+18,class:"ge","text-anchor":"middle"});
-      e.textContent = d.dia.slice(8)+"/"+d.dia.slice(5,7);
-    }
-  });
-}
-
-async function cargarEstadisticas(){
-  const e = await window.pywebview.api.estadisticas(14);
-  const vacio = document.getElementById("estVacio");
-  const cuerpo = document.getElementById("estCuerpo");
-  if(e.vacio || !e.serie){
-    vacio.style.display=""; cuerpo.style.display="none";
-    if(e.error) msg(e.error,"mal");
-    return;
-  }
-  vacio.style.display="none"; cuerpo.style.display="";
-
-  document.getElementById("heroPal").childNodes[0].nodeValue =
-    nf.format(e.semana.palabras)+" ";
-  document.getElementById("heroSub").textContent =
-    `palabras dictadas esta semana · ${e.semana.dictados} dictados · `
-    + `${dur(e.semana.audio_s)} hablando`;
-
-  const caja=(v,et)=>`<div class="metrica"><b>${v}</b><span>${et}</span></div>`;
-  document.getElementById("estKpi").innerHTML =
-    caja(dur(e.semana.ahorro_s), "tiempo ahorrado")
-    + caja(e.semana.ppm_hablando?Math.round(e.semana.ppm_hablando):"—", "palabras/min hablando")
-    + caja(nf.format(e.mes.palabras), "palabras en 30 días")
-    + caja("$"+e.mes.coste.toFixed(4), "coste en 30 días");
-
-  dibujarDias(e.serie);
-  document.getElementById("notaDias").textContent =
-    `El tiempo ahorrado compara tu ritmo hablando con teclear a `
-    + `${e.ppm_tecleando} palabras por minuto.`;
-
-  const tb=document.getElementById("tbApps");
-  tb.innerHTML="";
-  (e.apps||[]).forEach(a=>{
-    const tr=document.createElement("tr");
-    const td1=document.createElement("td");
-    td1.textContent=(a.app||"").replace(".exe","");   // nombre de proceso: sin innerHTML
-    const td2=document.createElement("td"); td2.className="num"; td2.textContent=a.dictados;
-    const td3=document.createElement("td"); td3.className="num"; td3.textContent=nf.format(a.palabras||0);
-    tr.append(td1,td2,td3); tb.appendChild(tr);
-  });
-
-  const ef=e.efectividad, et=e.etapas;
-  const pct = ef.total ? Math.round(ef.pulidos_con_cambio/ef.total*100) : 0;
-  document.getElementById("efectividad").innerHTML = `
-    <div class="fila"><div class="et"><b>El pulido cambió algo en ${pct}% de los dictados</b>
-      <span>En el resto el texto ya venía limpio, y ahora se salta esa llamada
-      para no gastar ~860 ms en no cambiar nada</span></div></div>
-    <div class="fila"><div class="et"><b>${ef.terminos_aprendidos} términos aprendidos solos</b>
-      <span>Corregidos tres veces por el pulido y promovidos al diccionario</span></div></div>
-    <div class="fila"><div class="et"><b>Dónde se va el tiempo</b>
-      <span>soltar la tecla ${Math.round(et.cap||0)} ms · ASR ${Math.round(et.asr)} ms ·
-      pulido ${Math.round(et.pul)} ms · codificar ${Math.round(et.cod)} ms ·
-      inyectar ${Math.round(et.iny)} ms</span></div></div>`;
-}
-
-async function cargarHistorial(){
-  const h = await window.pywebview.api.historial(60);
-  const tb=document.getElementById("tbHist");
-  if(!h.length){ tb.innerHTML=`<tr><td colspan="5" class="vacio">Todavía no has dictado nada.</td></tr>`; return; }
-  tb.innerHTML = h.map(d=>{
-    const t=(d.creado||"").replace("T"," ").slice(5,16);
-    const app=(d.app||"").replace(".exe","");
-    // Los dictados anteriores a la version que mide tiempos no los tienen.
-    // Mejor un guion que un "0,0 s" mentiroso.
-    const ms=d.t_total_ms||0;
-    const tardo = ms ? (ms/1000).toFixed(1).replace(".",",")+" s" : "—";
-    const detalle = ms
-      ? `soltar la tecla ${Math.round(d.t_captura_ms||0)} ms · ASR ${Math.round(d.t_asr_ms||0)} ms`
-        + ` · pulido ${Math.round(d.t_pulido_ms||0)} ms`
-      : "sin medir";
-    return `<tr><td class="num" style="text-align:left">${t}</td><td>${app}</td>
-            <td>${(d.final||"").replace(/</g,"&lt;")}</td>
-            <td class="num">${d.palabras||0}</td>
-            <td class="num" title="${detalle}">${tardo}</td></tr>`;
-  }).join("");
-}
-
-async function cargarGasto(){
-  const g = await window.pywebview.api.gasto();
-  const t=g.totales||{};
-  const caja=(et,v)=>`<div class="metrica"><b>${v}</b><span>${et}</span></div>`;
-  const d=x=>"$"+(x&&x.coste?x.coste:0).toFixed(4);
-  document.getElementById("metricas").innerHTML =
-    caja("hoy",d(t.hoy))+caja("7 días",d(t.semana))+caja("30 días",d(t.mes))+
-    caja("dictados en total",(t.todo&&t.todo.dictados)||0);
-
-  const mes=(t.mes&&t.mes.coste)||0;
-  document.getElementById("ahorro").innerHTML = mes>0
-    ? `<div class="aviso">En 30 días llevas <b>$${mes.toFixed(4)}</b>.
-       Wispr Flow te habría costado <b>$15.00</b> — esto es
-       <b>${Math.round(15/mes)}× más barato</b>.</div>` : "";
-
-  const tb=document.getElementById("tbGasto");
-  tb.innerHTML = (g.dias||[]).length ? g.dias.map(x=>
-    `<tr><td>${x.dia}</td><td class="num">${x.dictados}</td>
-     <td class="num">${x.palabras||0}</td>
-     <td class="num">${Math.round((x.audio_s||0)/60)} min</td>
-     <td class="num">$${((x.asr||0)+(x.pulido||0)).toFixed(4)}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="vacio">Sin datos todavía.</td></tr>`;
-}
-
-// --- guardar ---
-document.getElementById("btnGuardar").onclick = async ()=>{
-  const cambios = {
-    ptt: document.getElementById("sAtajo").value,
-    device: document.getElementById("sMic").value,
-    silence_ms: parseInt(document.getElementById("sSilencio").value,10),
-    pause_playback: swOn("swMusica"),
-    orb: swOn("swOrbe"),
-    command_mode: swOn("swCmd"),
-  };
-  const r1 = await window.pywebview.api.guardar_ajustes(cambios);
-  if(r1.error){ msg(r1.error,"mal"); return; }
-
+$("dDescartar").onclick = () => cargarDiccionario(true);
+$("dGuardarBtn").onclick = () => ocupado($("dGuardarBtn"), "Guardando…", async ()=>{
   const idDe = tr => tr.dataset.id === undefined ? null : parseInt(tr.dataset.id,10);
   const terminos = [...document.querySelectorAll("#tbTerm tr")].map(tr=>{
     const i=tr.querySelectorAll("input");
-    return {id:idDe(tr), escribe:i[0].value.trim(),
-            suena:i[1].value.split(",").map(s=>s.trim()).filter(Boolean),
+    return {id:idDe(tr), escribe:i[0].value.trim(), suena:i[1].value.split(",").map(s=>s.trim()).filter(Boolean),
             nota:i[2].value.trim(), app:tr.dataset.app||""};
   }).filter(t=>t.escribe);
   const snippets = [...document.querySelectorAll("#tbSnip tr")].map(tr=>{
     const i=tr.querySelectorAll("input");
     return {id:idDe(tr), digo:i[0].value.trim(), escribe:i[1].value.trim()};
   }).filter(s=>s.digo&&s.escribe);
-  const r2 = await window.pywebview.api.guardar_diccionario(terminos, snippets);
-  if(r2.error){ msg(r2.error,"mal"); return; }
+  const r = await api().guardar_diccionario(terminos, snippets);
+  if(r.error){ aviso(r.error,"mal"); return; }
+  aviso("Diccionario guardado. Dilo lo aplica solo.","ok");
+  await cargarDiccionario(true);
+});
+cargas.diccionario = () => cargarDiccionario();
 
-  const clave = document.getElementById("iClave").value.trim();
-  if(clave){
-    const r3 = await window.pywebview.api.guardar_clave(clave);
-    if(r3.error){ msg(r3.error,"mal"); return; }
-    document.getElementById("iClave").value="";
-    msg("Guardado. Reinicia Dilo para usar la clave nueva.","ok");
-    sucio=false; await cargarEstado(); return;
+// ================= ESTADÍSTICAS =================
+function dur(seg){
+  if(seg < 60) return Math.round(seg)+" s";
+  if(seg < 3600) return Math.round(seg/60)+" min";
+  const h=Math.floor(seg/3600), m=Math.round((seg%3600)/60);
+  return h+" h"+(m?" "+m+" min":"");
+}
+// Barra con el extremo superior redondeado y la base recta: la base es el cero.
+function pathBarra(x, y, w, h, r){
+  r = Math.min(r, w/2, h);
+  return `M${x},${y+h} L${x},${y+r} Q${x},${y} ${x+r},${y} L${x+w-r},${y} Q${x+w},${y} ${x+w},${y+r} L${x+w},${y+h} Z`;
+}
+function dibujarDias(serie){
+  const svg = $("svgDias"), tip = $("tipDias");
+  svg.innerHTML = "";
+  const W=720, H=210, TOP=14, BASE=168, IZQ=44, DER=8;
+  const max = Math.max(1, ...serie.map(d=>d.palabras));
+  const paso = Math.pow(10, Math.floor(Math.log10(max)));
+  const techo = Math.ceil(max/paso)*paso || 1;
+  const ns = "http://www.w3.org/2000/svg";
+  const add = (t,a) => { const e=document.createElementNS(ns,t); for(const k in a) e.setAttribute(k,a[k]); svg.appendChild(e); return e; };
+  for(let i=0;i<=2;i++){
+    const v = techo*i/2, y = BASE - (BASE-TOP)*(i/2);
+    add("line",{x1:IZQ,y1:y,x2:W-DER,y2:y,class:"gl"});
+    add("text",{x:IZQ-8,y:y+4,class:"ge","text-anchor":"end"}).textContent = nf.format(Math.round(v));
   }
-  sucio=false;
-  msg("Guardado. Dilo lo aplica solo.","ok");
-  await cargarEstado();
-};
+  const banda = (W-DER-IZQ)/serie.length, ancho = Math.min(24, banda-2);
+  const iMax = serie.reduce((m,d,i)=>d.palabras>serie[m].palabras?i:m,0);
+  serie.forEach((d,i)=>{
+    const x = IZQ + banda*i + (banda-ancho)/2;
+    const h = d.palabras ? Math.max(2,(BASE-TOP)*(d.palabras/techo)) : 0;
+    if(h>0){
+      const b = add("path",{d:pathBarra(x,BASE-h,ancho,h,4),class:"barra",tabindex:"0",role:"listitem"});
+      const mostrar = () => {
+        tip.textContent = "";
+        const n=document.createElement("b"); n.textContent=nf.format(d.palabras)+" palabras";
+        const s2=document.createElement("span");
+        s2.textContent = new Date(d.dia+"T00:00").toLocaleDateString("es-CO",{weekday:"long", day:"numeric", month:"short"}) + ` · ${d.dictados} dictado${d.dictados===1?"":"s"}`;
+        tip.append(n, s2);
+        const caja = svg.getBoundingClientRect(), px = caja.width*(x+ancho/2)/W;
+        tip.style.left = Math.max(4, Math.min(caja.width-150, px-70))+"px";
+        tip.style.top  = Math.max(0, caja.height*(BASE-h)/H - 52)+"px";
+        tip.style.opacity = 1;
+      };
+      b.addEventListener("pointerenter", mostrar); b.addEventListener("focus", mostrar);
+      b.addEventListener("pointerleave", ()=>tip.style.opacity=0); b.addEventListener("blur", ()=>tip.style.opacity=0);
+      if(i===iMax && d.palabras){
+        const l = add("text",{x:x+ancho/2,y:BASE-h-7,class:"ge","text-anchor":"middle"});
+        l.setAttribute("style","fill:var(--text);font-weight:600"); l.textContent = nf.format(d.palabras);
+      }
+    }
+    if(serie.length<=10 || i%2===0 || i===serie.length-1)
+      add("text",{x:x+ancho/2,y:BASE+18,class:"ge","text-anchor":"middle"}).textContent = d.dia.slice(8)+"/"+d.dia.slice(5,7);
+  });
+}
+async function cargarEstadisticas(){
+  const e = await api().estadisticas(14);
+  if(e.vacio || !e.serie){
+    $("estVacio").hidden=false; $("estCuerpo").hidden=true;
+    $("estVacio").innerHTML = e.error ? errorCaja("No pude calcular las estadísticas: "+e.error) : vacio("Todavía no hay datos", "Dicta unas cuantas veces y vuelve.");
+    return;
+  }
+  $("estVacio").hidden=true; $("estCuerpo").hidden=false;
+  $("heroPal").textContent = nf.format(e.semana.palabras);
+  $("heroSub").textContent = `palabras dictadas esta semana · ${nf.format(e.semana.dictados)} dictados · ${dur(e.semana.audio_s)} hablando`;
+  const caja=(v,t)=>`<div class="card"><span class="cifra">${esc(v)}</span><span class="mut peq">${esc(t)}</span></div>`;
+  $("estKpi").innerHTML = caja(dur(e.semana.ahorro_s), "tiempo ahorrado")
+    + caja(e.semana.ppm_hablando?Math.round(e.semana.ppm_hablando):"—", "palabras por minuto hablando")
+    + caja(nf.format(e.mes.palabras), "palabras en 30 días")
+    + caja(usdAuto(e.mes.coste), "costo en 30 días");
+  dibujarDias(e.serie);
+  $("notaDias").textContent = `El tiempo ahorrado compara tu ritmo hablando con teclear a ${e.ppm_tecleando} palabras por minuto.`;
+  const tb=$("tbApps"); tb.innerHTML="";
+  (e.apps||[]).forEach(a=>{
+    const tr=document.createElement("tr");
+    const td1=document.createElement("td"); td1.textContent=appNombre(a.app);
+    const td2=document.createElement("td"); td2.className="n"; td2.textContent=nf.format(a.dictados);
+    const td3=document.createElement("td"); td3.className="n"; td3.textContent=nf.format(a.palabras||0);
+    tr.append(td1,td2,td3); tb.appendChild(tr);
+  });
+  const ef=e.efectividad, et=e.etapas;
+  const pct = ef.total ? Math.round(ef.pulidos_con_cambio/ef.total*100) : 0;
+  $("efectividad").innerHTML = `
+    <div class="linea"><span class="punto ac"></span><span><b>El pulido cambió algo en el ${pct} % de los dictados.</b> En el resto el texto ya venía limpio y se salta esa llamada.</span></div>
+    <div class="linea"><span class="punto ac"></span><span><b>${nf.format(ef.terminos_aprendidos)} términos aprendidos solos</b>, corregidos tres veces por el pulido.</span></div>
+    <div class="linea"><span class="punto ac"></span><span><b>Dónde se va el tiempo:</b> soltar la tecla ${Math.round(et.cap||0)} ms · reconocer ${Math.round(et.asr)} ms · pulir ${Math.round(et.pul)} ms · codificar ${Math.round(et.cod)} ms · pegar ${Math.round(et.iny)} ms.</span></div>`;
+}
+cargas.estadisticas = cargarEstadisticas;
 
+// ================= AJUSTES =================
+let aAtajo, aSilencio, aMic, ajSucio = false, ajCargado = false;
+function marcarAj(){ ajSucio = true; $("aGuardar").hidden = false; }
+async function cargarAjustes(forzar=false){
+  if(ajCargado && !forzar) return;
+  const s = forzar ? await cargarEstado() : estadoActual;
+  ajCargado = true; ajSucio = false; $("aGuardar").hidden = true;
+  const atajos = Object.entries(BONITO).map(([v,t])=>({v,t}));
+  if(!BONITO[s.atajo]) atajos.unshift({v:s.atajo, t:bonitoAtajo(s.atajo)});
+  if(!aAtajo){
+    aAtajo = crearLista($("aAtajo"), "Tecla para dictar", atajos, s.atajo, marcarAj);
+    aSilencio = crearLista($("aSilencio"), "Pausa que cierra una frase",
+      [{v:700,t:"0,7 s · corta pronto"},{v:900,t:"0,9 s · recomendado"},{v:1200,t:"1,2 s · más paciente"}], s.silencio_ms||900, marcarAj);
+    aMic = crearLista($("aMic"), "Micrófono", [{v:"",t:"El de Windows"}], "", marcarAj);
+  } else { aAtajo.opciones(atajos); aAtajo.poner(s.atajo); aSilencio.poner(s.silencio_ms||900); }
+  $("aHF").textContent = bonitoAtajo(s.atajo) + " + Espacio";
+  $("aRepegar").textContent = s.repegar ? bonitoAtajo(s.repegar) : "desactivado";
+  sw("swMusica", s.pausar_musica, marcarAj); sw("swOrbe", s.orbe, marcarAj); sw("swCmd", s.command_mode, marcarAj);
+  const mics = await api().microfonos();
+  aMic.opciones([{v:"",t:"El de Windows"}, ...mics.map(m=>({v:m.nombre, t:`${m.nombre} · ${m.api}`}))]);
+  aMic.poner((s.microfono||"").startsWith("(") ? "" : s.microfono);
+}
+$("aDescartar").onclick = () => cargarAjustes(true);
+$("aGuardarBtn").onclick = () => ocupado($("aGuardarBtn"), "Guardando…", async ()=>{
+  const r = await api().guardar_ajustes({
+    ptt: aAtajo.valor, device: aMic.valor, silence_ms: parseInt(aSilencio.valor,10),
+    pause_playback: swOn("swMusica"), orb: swOn("swOrbe"), command_mode: swOn("swCmd"),
+  });
+  if(r.error){ aviso(r.error,"mal"); return; }
+  aviso("Ajustes guardados. Dilo los aplica solo.","ok");
+  await cargarAjustes(true);
+});
+$("aCarpeta").onclick = () => api().abrir_carpeta();
+$("aRegistro").onclick = () => api().abrir_registro();
+cargas.ajustes = () => cargarAjustes();
+
+// ================= MI CUENTA =================
+let cacheCuenta = null, cambiandoLlave = false;
+function pintarLlave(c){
+  const l = c.llave || {}, el = $("cLlave");
+  const form = `<div class="fila-form" style="margin-bottom:var(--s2)">
+      <label style="flex:0 1 420px"><span class="oculto">Llave nueva</span><input class="campo" id="cInput" type="password" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false"></label>
+      <button class="btn" id="cConectar">Conectar</button>
+      ${l.conectada ? `<button class="btn sec" id="cCancelar">Cancelar</button>` : ""}</div>
+    <p class="mut peq" style="margin:0">Compruebo la llave con OpenRouter antes de guardarla, y solo se guarda en este equipo. ¿No tienes una? <a href="#" id="cCrear">Créala en OpenRouter</a>.</p>`;
+  el.innerHTML = `<p class="k">Llave de OpenRouter</p>
+    <div class="meta" style="margin-bottom:var(--s3)"><span class="punto ${l.conectada?"si":"no"}" style="margin-right:0"></span>
+      <span>${l.conectada ? "Conectada" : "Sin conectar"}</span>${l.conectada?`<span class="chip">${esc(l.pista)}</span><span class="mut peq">se guarda solo en este equipo</span>`:""}</div>` +
+    (!l.conectada || cambiandoLlave ? form :
+      `<div class="acciones"><button class="btn sec" id="cCambiar">Cambiar llave</button><button class="btn peligro" id="cDesc">Desconectar</button></div>`);
+  const on = (id, fn) => { const e=$(id); if(e) e.onclick = fn; };
+  on("cCambiar", ()=>{ cambiandoLlave = true; pintarLlave(c); $("cInput").focus(); });
+  on("cCancelar", ()=>{ cambiandoLlave = false; pintarLlave(c); });
+  on("cCrear", e=>{ e.preventDefault(); api().abrir_web("llaves"); });
+  on("cDesc", async ()=>{
+    if(!await confirmar("¿Desconectar la llave?", "Dilo dejará de transcribir hasta que conectes otra. La llave sigue existiendo en OpenRouter.", "Desconectar")) return;
+    const r = await api().desconectar_clave();
+    if(r.error){ aviso(r.error,"mal"); return; }
+    aviso("Llave desconectada. Reinicia Dilo para que lo note.","ok");
+    cargarCuenta(); cargarEstado();
+  });
+  const conectar = () => ocupado($("cConectar"), "Comprobando…", async ()=>{
+    const v = $("cInput").value.trim();
+    if(!v){ aviso("Pega tu llave de OpenRouter.","mal"); $("cInput").focus(); return; }
+    const r = await api().guardar_clave(v);
+    if(r.error){ aviso(r.error,"mal"); return; }
+    cambiandoLlave = false;
+    aviso("Llave conectada. Reinicia Dilo para que la use.","ok");
+    cargarCuenta(); cargarEstado();
+  });
+  on("cConectar", conectar);
+  const inp = $("cInput"); if(inp) inp.onkeydown = e => { if(e.key==="Enter") conectar(); };
+}
+async function cargarCuenta(){
+  const c = await api().cuenta();
+  cacheCuenta = c;
+  pintarLlave(c);
+  const s = c.saldo || {};
+  if(s.error){
+    $("cSaldo").innerHTML = `<p class="k">Saldo disponible</p><p class="mut" style="margin:0 0 var(--s3)">${esc(s.error)}</p>
+      <div class="acciones"><button class="btn sec" id="cReint">Consultar otra vez</button></div>`;
+    $("cReint").onclick = () => ocupado($("cReint"), "Consultando…", cargarCuenta);
+  } else {
+    const pct = s.cargado ? Math.max(1, Math.round(s.disponible/s.cargado*100)) : 0;
+    const bajo = s.disponible < c.umbral;
+    $("cSaldo").innerHTML = `<p class="k">Saldo disponible</p>
+      <span class="cifra"${bajo?' style="color:var(--bad)"':""}>${usd(s.disponible)}</span>
+      <div class="barra-p" role="img" aria-label="Queda el ${pct} %"><div style="width:${pct}%${bajo?";background:var(--bad)":""}"></div></div>
+      <p class="mut peq num" style="margin:0 0 var(--s1)">${usd(s.cargado)} cargados · ${usd(s.usado)} usados</p>
+      <p class="mut peq" style="margin:0 0 var(--s3)">El saldo es de toda tu cuenta de OpenRouter: lo comparten otras apps que usen la misma cuenta. Te aviso en la bandeja si baja de ${usd(c.umbral,0)}.</p>
+      <div class="acciones"><button class="btn" id="cRecargar">Recargar saldo</button></div>`;
+    $("cRecargar").onclick = () => api().abrir_web("recargar");
+  }
+  const a = c.ahorro || {}, g = c.gasto || {};
+  if(!a.meses){
+    $("cAhorro").innerHTML = `<p class="k">Lo que te has ahorrado</p>` + `<p class="mut" style="margin:0">Cuando dictes, aquí verás cuánto te cuesta Dilo frente a una herramienta de dictado por suscripción de ${usd(c.suscripcion_mes,0)} al mes.</p>`;
+  } else {
+    const desde = new Date(a.desde+"T00:00").toLocaleDateString("es-CO",{day:"numeric",month:"long"});
+    const pctDilo = a.suscripcion ? Math.max(0.5, a.dilo/a.suscripcion*100) : 0;
+    $("cAhorro").innerHTML = `<p class="k">Lo que te has ahorrado</p>
+      <span class="cifra" style="color:var(--ok)">${usd(a.ahorro)}</span>
+      <p class="mut peq" style="margin:var(--s1) 0 14px">Desde el ${esc(desde)}. Una herramienta de dictado por suscripción cuesta ${usd(c.suscripcion_mes,0)} al mes: en ${a.meses} ${a.meses===1?"mes":"meses"} serían ${usd(a.suscripcion)}.</p>
+      <div class="comparar">
+        <span class="mut">Suscripción</span><div class="b" style="background:var(--muted)"></div><span class="num" style="text-align:right">${usd(a.suscripcion)}</span>
+        <span class="mut">Dilo</span><div><div class="b" style="width:${pctDilo}%;min-width:4px;background:var(--accent)"></div></div><span class="num" style="text-align:right">${usd(a.dilo)}</span>
+      </div>`;
+  }
+  const t = g.todo || {};
+  if(!t.dictados){
+    $("cGasto").innerHTML = `<div style="grid-column:1/-1">${vacio("Todavía no has dictado", "Aquí verás lo que cuesta cada mes, medido llamada a llamada.")}</div>`;
+    $("cNota").textContent = "";
+    return;
+  }
+  const caja=(v,t)=>`<div class="card"><span class="cifra">${esc(v)}</span><span class="mut peq">${esc(t)}</span></div>`;
+  const primero = t.primero ? new Date(t.primero).toLocaleDateString("es-CO",{day:"numeric",month:"numeric"}) : "";
+  $("cGasto").innerHTML =
+      caja(usdAuto(g.mes.coste), `este mes · ${nf.format(g.mes.dictados)} dictados`)
+    + caja(usdAuto(g.d30.coste), `últimos 30 días · ${nf.format(g.d30.dictados)} dictados`)
+    + caja(usdAuto(t.coste), `desde el ${primero} · ${nf.format(t.dictados)} dictados`)
+    + caja(usd(g.por_mil,3), "por cada 1.000 palabras");
+  const veces = g.d30.coste > 0 ? Math.floor(c.suscripcion_mes / g.d30.coste) : 0;
+  $("cNota").textContent = `${nf.format(t.palabras)} palabras y ${dur(t.audio_s)} de audio en total.` +
+    (veces > 1 ? ` Al mes, unos ${usdAuto(g.d30.coste)} frente a los ${usd(c.suscripcion_mes,0)} de una suscripción: ${nf.format(veces)} veces menos.` : "");
+}
+cargas.cuenta = cargarCuenta;
+
+// ================= arranque =================
 (async ()=>{
   try{
     await esperarApi();
+    iniciarHistorial();
     await cargarEstado();
-    await cargarDiccionario();
+    await cargarInicio();
+    // Si Dilo se cerró o arrancó con la ventana abierta, que la barra lo diga.
+    setInterval(()=>{ cargarEstado().catch(()=>{}); cargarFallidosNav(); }, 15000);
   }catch(e){
     // Sin esto un fallo del puente dejaba la ventana en blanco y en silencio.
-    msg("No pude hablar con Dilo: "+e.message,"mal");
+    $("ultimoCard").innerHTML = errorCaja("No pude hablar con Dilo: "+e.message);
   }
 })();
 </script>

@@ -75,6 +75,11 @@ min_hold_ms = 120
 #                suprimir: Ctrl+Win+Space escribirá un espacio en la app.
 backend = "auto"
 poll_ms = 12
+# Pega otra vez el último dictado donde tengas el cursor. Sirve cuando el
+# texto se fue a la ventana equivocada o lo borraste sin querer.
+# Debe llevar al menos un modificador y una tecla. "" lo desactiva.
+# NO uses Ctrl+Alt: en teclado español es AltGr.
+repegar = "alt+shift+v"
 
 [output]
 # "clipboard" = portapapeles + Ctrl+V (rápido y confiable).

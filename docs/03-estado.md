@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-> Última sesión: 2026-08-17. **Proyecto completo.** 14/14 pruebas en orden.
+> Última sesión: 2026-12-04 (centro de control). Antes: 2026-08-17. **Proyecto completo.** 14/14 pruebas en orden.
 
 ## Qué hace
 
@@ -8,6 +8,7 @@
 Ctrl-der (mantener)   → dictar
 Ctrl-der + Espacio    → manos libres (cada frase se pega al hacer pausa)
 Esc mientras graba    → cancelar
+Alt + Shift + V       → pegar otra vez el último dictado
 ```
 
 ```
@@ -25,6 +26,9 @@ micrófono WASAPI (35 ms) → qwen3-asr-1.7b → pulido gpt-oss-120b → inyecci
 | Correcciones aprendidas | `learn/corrections.py` |
 | Fichas de estilo por aplicación | `learn/style.py` |
 | Historial, gasto | `store/db.py`, `tools/costo.py` |
+| Dictados fallidos en disco, reintento | `store/fallidos.py`, `recuperar.py` |
+| Centro de control (ventana) | `ui/app.html`, `ui/settings.py` · vista previa: `tools/ui_preview.py` |
+| Saldo, llave y ahorro | `cuenta.py` |
 | Orbe multi-monitor, pausa de música | `output/overlay.py`, `media.py` |
 
 Lanzadores por doble clic: `Dilo.bat`, `Editar diccionario.bat`,
@@ -49,7 +53,10 @@ Para no volver a discutirlas.
 | Diccionario en **TOML**, no interfaz | El proyecto se usa a base de doble clic; el Bloc de notas es más rápido que cualquier ventana, y permite comentarios |
 | El pulido **falla hacia el crudo** | Un texto sin pulir es un inconveniente; uno perdido es grave, porque ya hablaste |
 | Command Mode reescribe **antes** de borrar | Borrar primero y descubrir después que no hay reemplazo deja a la persona sin su párrafo |
-| **Nunca se guarda audio** | Es lo único verdaderamente sensible que pasa por aquí, y no hace falta para nada |
+| **Solo se guarda el audio de lo que falla**, 7 días | Antes no se guardaba nada y un fallo en memoria se perdía con un reinicio: el 2/12 se perdieron 16 dictados. Lo que se transcribe bien sigue sin tocar el disco (`store/fallidos.py`) |
+| La ventana es el **centro de control** | Inicio, Historial, Fallidos, Diccionario, Estadísticas, Ajustes y Mi cuenta. Sigue en su propio proceso y sin abrir puertos. Reglas en `docs/04-reglas-diseno.md` |
+| Pegar de nuevo con **Alt+Shift+V** | `RegisterHotKey` en su propio hilo, aparte del hook del dictado. Espera a que sueltes Alt y Shift antes de pegar: si no, la app recibiría Ctrl+Alt+Shift+V |
+| Aviso de **saldo bajo** en la bandeja | Quedarse sin saldo causó 12 fallos del 2/12 y solo se notaba al fallar. Se revisa cada 30 min y avisa por debajo de US$3 |
 
 ### Invariantes que no se pueden romper
 

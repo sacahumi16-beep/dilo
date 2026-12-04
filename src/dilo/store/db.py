@@ -5,8 +5,9 @@ correcciones aprendidas y las style cards por aplicación.
 
 Dos decisiones de diseño:
 
-  * **Nunca se guarda audio.** Solo texto. El audio es lo único verdaderamente
-    sensible que pasa por aquí, y no hace falta para nada de lo que viene.
+  * **Aquí nunca se guarda audio.** Solo texto. La única excepción es el audio
+    de un dictado que FALLÓ, y vive aparte, en `fallidos/`, con caducidad de
+    7 días (ver store/fallidos.py).
   * **Todas las escrituras van por una cola en un hilo aparte.** SQLite admite
     escrituras concurrentes, pero un dictado no puede esperar a un fsync. Si
     la base falla, se registra y el dictado continúa: perder una fila de

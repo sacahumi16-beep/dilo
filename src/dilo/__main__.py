@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 import queue
-from collections import deque
 import sys
 import threading
 import time
@@ -21,10 +20,10 @@ from .audio.capture import (
 )
 from .audio.encode import has_speech, limpiar_cjk, looks_hallucinated
 from .audio.vad import Segmenter
-from . import log, media
+from . import cuenta, log, media
 from .config import Config, empaquetado, load_config, project_root
 from .context import window
-from .hotkeys import Event, HotkeyEvent, HotkeyListener, pretty
+from .hotkeys import AtajoGlobal, Event, HotkeyEvent, HotkeyListener, pretty
 from .format import commands, fechas as fmt_fechas, literales
 from .format.gate import necesita_pulido
 from .format.pipeline import Formatter
@@ -32,6 +31,7 @@ from .learn import corrections, dictionary, style
 from .output.inject import TextInjector
 from .output.overlay import Overlay
 from .output.tray import Tray
+from .store import fallidos
 from .store.db import Dictado, Store
 from . import winapi as w
 
@@ -165,14 +165,17 @@ class Dilo:
         self._ultimo = commands.Ultimo()
         # Se compilan al arrancar, en start(). None = no sustituir nada.
         self._abreviaturas = None
-        # Audio de dictados que no se pudieron procesar. En memoria y
-        # acotado: nunca toca el disco.
-        self._trastero: deque = deque(maxlen=3)
+        # Pega otra vez el último dictado (Alt+Shift+V por defecto).
+        self.atajo_repegar = AtajoGlobal(
+            cfg.hotkeys.repegar,
+            lambda: threading.Thread(target=self._repegar, daemon=True).start())
         self._salir = threading.Event()
         self.tray = Tray(
             titulo="Dilo · listo para dictar",
             acciones={
-                "Ajustes": _abrir_ajustes,
+                "Abrir Dilo": _abrir_ajustes,
+                "Pegar de nuevo el último dictado": lambda: threading.Thread(
+                    target=self._repegar, daemon=True).start(),
                 "Reintentar lo último que falló": self._reintentar_ultimo,
                 "Editar diccionario": lambda: _abrir(project_root() / "diccionario.toml"),
                 "Ver gasto": lambda: _lanzar_bat("Ver gasto.bat"),
@@ -234,7 +237,22 @@ class Dilo:
                   f"atajo={self.cfg.hotkeys.ptt} "
                   f"backends={self.listener.active_backends} "
                   f"micrófono={describe_device(self.capture.device)}")
+        self.atajo_repegar.start()
+        if self.atajo_repegar.error:
+            print(f"  (atajo para pegar de nuevo desactivado: {self.atajo_repegar.error})")
+            log.write(f"atajo repegar: {self.atajo_repegar.error}")
+        # Lo que pasó de 7 días se va al arrancar; el resto espera en disco.
+        try:
+            borrados = fallidos.purgar()
+            quedan = len(fallidos.pendientes())
+            if borrados or quedan:
+                log.write(f"fallidos: {quedan} por recuperar, {borrados} caducados")
+            if quedan:
+                print(f"  {quedan} dictado(s) sin transcribir: Ajustes → Fallidos")
+        except Exception as exc:
+            log.write(f"fallidos: no pude revisar la carpeta: {exc}")
         self._watch_raw_keys()
+        self._vigilar_saldo()
         self._heartbeat()
         self._vigilar_archivos()
         self._segment_worker = threading.Thread(
@@ -314,28 +332,80 @@ class Dilo:
 
         threading.Thread(target=watch, name="dilo-rawkeys", daemon=True).start()
 
-    def _guardar_en_trastero(self, samples, ctx, motivo: str) -> None:
-        """Conserva un dictado que no se pudo procesar, para poder reintentarlo.
+    def _guardar_en_trastero(self, samples, ctx, motivo: str,
+                             fallido_id: str | None = None) -> None:
+        """Conserva en disco un dictado que no se pudo transcribir.
 
-        SIEMPRE en memoria y NUNCA en disco: el audio es lo único de verdad
-        sensible que pasa por aquí, y store/db.py promete explícitamente que no
-        se guarda. Un `deque` acotado evita que una racha de fallos se coma la
-        memoria.
+        Antes era un `deque` de tres en memoria: un reinicio o una racha de
+        fallos lo perdía. Ahora va a `fallidos/` (ver store/fallidos.py) y se
+        recupera desde la bandeja o desde Ajustes → Fallidos. Si lo que falló
+        era ya un reintento, no se duplica: se anota otro intento.
         """
-        self._trastero.append((samples, ctx, motivo, time.strftime("%H:%M:%S")))
-        log.write(f"trastero: guardado un dictado fallido ({motivo})")
+        try:
+            if fallido_id:
+                m = fallidos.meta(fallido_id) or {}
+                fallidos.actualizar(fallido_id, error=motivo[:400],
+                                    motivo=fallidos.motivo_legible(motivo),
+                                    intentos=int(m.get("intentos", 0)) + 1)
+            else:
+                fallido_id = fallidos.guardar(
+                    samples, self.cfg.audio.sample_rate,
+                    app=ctx.process, titulo=ctx.title, error=motivo)
+            log.write(f"fallidos: guardado {fallido_id} ({motivo[:120]})")
+            if self.tray is not None:
+                legible = fallidos.motivo_legible(motivo)
+                self.tray.notificar(
+                    "Un dictado no se pudo transcribir",
+                    f"{legible}. Lo guardé: Ajustes → Fallidos, o "
+                    f"«Reintentar» en este icono.", aviso=True)
+        except Exception as exc:
+            # Si ni el disco responde, al menos queda en el registro.
+            log.write(f"fallidos: NO se pudo guardar el audio: {exc}")
 
     def _reintentar_ultimo(self) -> None:
-        if not self._trastero:
-            log.write("trastero: no hay nada que reintentar")
+        pend = fallidos.pendientes()
+        if not pend:
+            log.write("fallidos: no hay nada que reintentar")
             return
-        samples, ctx, _motivo, _hora = self._trastero.pop()
+        m = pend[0]
+        audio = fallidos.cargar(m["id"])
+        if audio is None:
+            log.write(f"fallidos: {m['id']} ya no está")
+            return
+        samples, _sr = audio
         print("  ↻ reintentando el último dictado que falló…")
-        log.write("trastero: reintentando")
+        log.write(f"fallidos: reintentando {m['id']}")
+        # Se escribe donde estés AHORA, que es donde quieres el texto.
+        ctx = window.current()
         threading.Thread(
-            target=lambda: self._transcribir_e_inyectar(samples, ctx),
+            target=lambda: self._transcribir_e_inyectar(samples, ctx,
+                                                        fallido_id=m["id"]),
             daemon=True,
         ).start()
+
+    def _repegar(self) -> None:
+        """Pega otra vez el último dictado donde esté el cursor.
+
+        Corre al pulsar el atajo, con Alt y Shift todavía abajo: si se pegara
+        ya, la app recibiría Ctrl+Alt+Shift+V. Se espera a que se suelten.
+        """
+        texto = self._ultimo.texto
+        if not texto and self.store is not None:
+            fila = self.store.ultimo_dictado()
+            texto = fila["final"] if fila is not None else ""
+        if not texto:
+            log.write("repegar: no hay ningún dictado todavía")
+            beep("error", self.cfg.ui.beep)
+            return
+        fin = time.perf_counter() + 1.5
+        mods = (w.VK_LMENU, w.VK_RMENU, w.VK_LSHIFT, w.VK_RSHIFT,
+                w.VK_LCONTROL, w.VK_RCONTROL, w.VK_LWIN, w.VK_RWIN)
+        while any(w.is_key_down(v) for v in mods) and time.perf_counter() < fin:
+            time.sleep(0.02)
+        w.release_stuck_modifiers()
+        out = texto + (" " if self.cfg.output.trailing_space else "")
+        self.injector.inject(out)
+        log.write(f'repegar: "{texto[:60]}" en {window.current().app or "?"}')
 
     def _tray_state(self, estado: str) -> None:
         """El icono de la bandeja refleja el mismo estado que el orbe.
@@ -452,6 +522,34 @@ class Dilo:
             threading.Thread(target=vigilar, name="dilo-vigilar",
                              daemon=True).start()
 
+    def _vigilar_saldo(self, cada_s: float = 1800.0) -> None:
+        """Avisa en la bandeja cuando el saldo de OpenRouter va a acabarse.
+
+        Sin esto el aviso llegaba como un dictado fallido con un 402, cuando ya
+        habías hablado. Avisa una vez por cada bajada por debajo del umbral, no
+        cada media hora.
+        """
+        if self.tray is None or not self.cfg.openrouter.api_key:
+            return
+
+        def vigilar():
+            avisado = False
+            time.sleep(90)       # que el arranque no compita con nada
+            while not self._shutdown_done:
+                s = cuenta.saldo(self.cfg.openrouter.api_key)
+                if "error" not in s:
+                    bajo = s["disponible"] < cuenta.UMBRAL_AVISO_USD
+                    if bajo and not avisado and self.tray is not None:
+                        self.tray.notificar(
+                            "Te queda poco saldo en OpenRouter",
+                            f"Quedan US${s['disponible']:.2f}. Recarga para "
+                            f"que el dictado no falle.", aviso=True)
+                        log.write(f"saldo bajo: US${s['disponible']:.2f}")
+                    avisado = bajo
+                time.sleep(cada_s)
+
+        threading.Thread(target=vigilar, name="dilo-saldo", daemon=True).start()
+
     def _heartbeat(self, cada_s: float = 60.0) -> None:
         """Deja constancia periódica de que el proceso sigue vivo y vigilando.
 
@@ -524,6 +622,7 @@ class Dilo:
         if self.tray is not None:
             self.tray.stop()
         self.orb.stop()
+        self.atajo_repegar.stop()
         self.listener.stop()
         self.capture.stop()
         self.asr.close()
@@ -734,7 +833,8 @@ class Dilo:
         self._transcribir_e_inyectar(samples, self._ctx, t_soltada=t_soltada)
 
     def _transcribir_e_inyectar(self, samples, ctx, continua: bool = False,
-                                t_soltada: float | None = None) -> None:
+                                t_soltada: float | None = None,
+                                fallido_id: str | None = None) -> None:
         """Camino único de audio a texto, compartido por push-to-talk y por
         cada segmento de manos libres.
 
@@ -769,12 +869,12 @@ class Dilo:
             # el audio se recolectaba: la persona había hablado treinta segundos
             # y no quedaba nada, ni forma de reintentar. Ahora se guarda en
             # memoria para poder recuperarlo desde la bandeja.
-            self._guardar_en_trastero(samples, ctx, _short_error(exc))
+            self._guardar_en_trastero(samples, ctx, _short_error(exc), fallido_id)
             self.orb.set_state("error", hold_s=2.0)
             self._tray_state("error")
             beep("error", self.cfg.ui.beep)
             print(f"  ✕ error de transcripción: {_short_error(exc)}")
-            print("     El audio quedó guardado: bandeja → «Reintentar lo último»")
+            print("     El audio quedó guardado: Ajustes → Fallidos, o bandeja → «Reintentar»")
             return
 
         # Muletillas en chino («嗯。») pegadas a texto real. Va ANTES de todo
@@ -878,6 +978,10 @@ class Dilo:
         ms_inyectar = (time.perf_counter() - t_iny) * 1000
         self._ultimo.guardar(text, ctx.process)
         log.write(f'inyectado en {ctx.app or "?"}: "{text[:80]}"')
+        if fallido_id:
+            # Recuperado: se queda a la vista con su texto hasta que caduque,
+            # por si hay que copiarlo otra vez.
+            fallidos.actualizar(fallido_id, estado="recuperado", texto=text)
         self.orb.set_state("done", hold_s=0.8)
         self._tray_state("idle")
         beep("done", self.cfg.ui.beep)

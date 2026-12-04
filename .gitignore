@@ -16,6 +16,9 @@ dilo.db
 dilo.db-wal
 dilo.db-shm
 
+# Audio de dictados que fallaron (se borra solo a los 7 dias)
+fallidos/
+
 # Diccionario del usuario: sus terminos y sus datos personales.
 # La plantilla vive en src/dilo/learn/dictionary.py, no aqui.
 diccionario.toml

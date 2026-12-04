@@ -27,8 +27,10 @@ import tomllib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from .. import cuenta
 from ..config import carpeta_programa, empaquetado, load_config, project_root
 from ..learn import dictionary
+from ..store import fallidos as fallidos_mod
 from ..store.db import ruta_db
 
 # Empaquetado, app.html viaja dentro del .exe y se descomprime en la carpeta
@@ -71,8 +73,10 @@ class Api:
                 "modelo_asr": cfg.openrouter.stt_model,
                 "modelo_pulido": cfg.format.model if cfg.format.enabled else "",
                 "tiene_clave": bool(cfg.openrouter.api_key),
-                "clave_pista": (cfg.openrouter.api_key[:12] + "…")
-                               if cfg.openrouter.api_key else "",
+                # Nunca la llave entera: principio y final (reglas de diseño §8).
+                "clave_pista": cuenta.pista(cfg.openrouter.api_key),
+                "repegar": cfg.hotkeys.repegar,
+                "silencio_ms": cfg.vad.silence_ms,
                 "microfono": cfg.audio.device or "(el de Windows)",
                 "orbe": cfg.ui.orb,
                 "bandeja": cfg.ui.tray,
@@ -147,20 +151,40 @@ class Api:
             return {"error": f"{type(exc).__name__}: {exc}"}
 
     def guardar_clave(self, clave: str) -> dict:
+        """Comprueba la llave con OpenRouter y, si sirve, la guarda en .env.
+
+        Antes se guardaba cualquier cosa que empezara por «sk-»: una llave mal
+        copiada no se descubría hasta el primer dictado fallido.
+        """
         try:
-            clave = clave.strip()
-            if clave and not clave.startswith("sk-"):
-                return {"error": "Una clave de OpenRouter empieza por «sk-or-»."}
-            env = project_root() / ".env"
-            lineas = []
-            if env.exists():
-                lineas = [l for l in env.read_text(encoding="utf-8").splitlines()
-                          if not l.startswith("OPENROUTER_API_KEY=")]
-            lineas.append(f"OPENROUTER_API_KEY={clave}")
-            env.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+            clave = (clave or "").strip()
+            r = cuenta.comprobar_llave(clave)
+            if "error" in r:
+                return r
+            self._escribir_env(clave)
+            return {"ok": True, "reinicio": True, "pista": cuenta.pista(clave)}
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    def desconectar_clave(self) -> dict:
+        try:
+            self._escribir_env("")
             return {"ok": True, "reinicio": True}
         except Exception as exc:
             return {"error": str(exc)}
+
+    @staticmethod
+    def _escribir_env(clave: str) -> None:
+        env = project_root() / ".env"
+        lineas = []
+        if env.exists():
+            lineas = [l for l in env.read_text(encoding="utf-8").splitlines()
+                      if not l.startswith("OPENROUTER_API_KEY=")]
+        if clave:
+            lineas.append(f"OPENROUTER_API_KEY={clave}")
+        tmp = env.with_name(".env.tmp")
+        tmp.write_text("\n".join(lineas) + ("\n" if lineas else ""), encoding="utf-8")
+        tmp.replace(env)
 
     # --- diccionario --------------------------------------------------------
 
@@ -255,25 +279,233 @@ class Api:
 
     # --- historial y gasto --------------------------------------------------
 
-    def historial(self, limite: int = 60) -> list:
+    def historial(self, buscar: str = "", app: str = "", rango: str = "todo",
+                  limite: int = 50, antes_de: int = 0) -> dict:
+        """Dictados del más nuevo al más viejo, con búsqueda y filtros.
+
+        `antes_de` pagina por id (mostrar más), no por OFFSET: con dictados
+        entrando mientras la ventana está abierta, un OFFSET repetiría filas.
+        """
+        if not ruta_db().exists():
+            return {"filas": [], "hay_mas": False}
+        try:
+            where, args = [], []
+            buscar = (buscar or "").strip()
+            if buscar:
+                where.append("(final LIKE ? ESCAPE '\\' OR crudo LIKE ? ESCAPE '\\')")
+                patron = "%" + buscar.replace("\\", "\\\\").replace("%", "\\%") \
+                                     .replace("_", "\\_") + "%"
+                args += [patron, patron]
+            if app:
+                where.append("app = ?"); args.append(app)
+            dias = {"hoy": 0, "7": 6, "30": 29}.get(rango)
+            if dias is not None:
+                where.append("creado >= ?")
+                args.append((date.today() - timedelta(days=dias)).isoformat())
+            if antes_de:
+                where.append("id < ?"); args.append(int(antes_de))
+            sql = ("SELECT id, creado, app, crudo, final, palabras, audio_s, "
+                   "modelo_asr, latencia_s * 1000 AS t_total_ms, t_captura_ms, "
+                   "t_asr_ms, t_pulido_ms FROM dictados"
+                   + (" WHERE " + " AND ".join(where) if where else "")
+                   + " ORDER BY id DESC LIMIT ?")
+            limite = max(1, min(int(limite), 200))
+            conn = sqlite3.connect(ruta_db())
+            conn.row_factory = sqlite3.Row
+            filas = [dict(f) for f in conn.execute(sql, (*args, limite + 1)).fetchall()]
+            conn.close()
+            return {"filas": filas[:limite], "hay_mas": len(filas) > limite}
+        except Exception as exc:
+            # Devolver vacío a secas escondió durante horas una columna mal
+            # escrita: la tabla salía vacía y parecía que no había dictados.
+            return {"filas": [], "hay_mas": False,
+                    "error": f"{type(exc).__name__}: {exc}"}
+
+    def apps_historial(self) -> list:
         if not ruta_db().exists():
             return []
         try:
             conn = sqlite3.connect(ruta_db())
-            conn.row_factory = sqlite3.Row
-            filas = conn.execute(
-                """SELECT creado, app, crudo, final, palabras, audio_s,
-                          costo_asr, costo_pulido,
-                          latencia_s * 1000 AS t_total_ms, t_captura_ms,
-                          t_asr_ms, t_pulido_ms
-                   FROM dictados ORDER BY id DESC LIMIT ?""", (limite,)
-            ).fetchall()
+            apps = [f[0] for f in conn.execute(
+                "SELECT app FROM dictados WHERE app <> '' GROUP BY app "
+                "ORDER BY COUNT(*) DESC LIMIT 30").fetchall()]
             conn.close()
-            return [dict(f) for f in filas]
+            return apps
+        except Exception:
+            return []
+
+    def copiar(self, texto: str) -> dict:
+        """Al portapapeles de Windows. Desde Python y no desde JavaScript: la
+        API del navegador pide permisos y en WebView2 falla sin avisar."""
+        try:
+            from .. import winapi
+            if winapi.set_clipboard_text(str(texto or "")):
+                return {"ok": True}
+            return {"error": "Windows no dejó usar el portapapeles. Prueba otra vez."}
         except Exception as exc:
-            # Devolver [] a secas escondio durante horas una columna mal
-            # escrita: la tabla salia vacia y parecia que no habia dictados.
-            return [{"error": f"{type(exc).__name__}: {exc}"}]
+            return {"error": str(exc)}
+
+    def corregir_palabra(self, mal: str, bien: str) -> dict:
+        """«Esta palabra salió mal»: `mal` pasa a ser una forma mal oída de `bien`.
+
+        Si `bien` ya es un término, se le añade el alias; si no, se crea. Pasa
+        por `guardar_desde_ui`, así que no toca nada más del archivo.
+        """
+        mal, bien = str(mal or "").strip(), str(bien or "").strip()
+        if not mal or not bien:
+            return {"error": "Escribe la palabra que salió y la correcta."}
+        if mal.casefold() == bien.casefold():
+            return {"error": "Las dos palabras son iguales."}
+        if len(mal) > 60 or len(bien) > 60:
+            return {"error": "Eso es una frase; aquí va una palabra o un nombre."}
+        try:
+            e = dictionary.entradas_editables()
+            for t in e["terminos"]:
+                if t["escribe"].casefold() == bien.casefold():
+                    if any(a.casefold() == mal.casefold() for a in t["suena"]):
+                        return {"ok": True, "nuevo": False, "ya_estaba": True,
+                                "termino": t["escribe"]}
+                    t["suena"].append(mal)
+                    dictionary.guardar_desde_ui(e["terminos"], e["snippets"])
+                    return {"ok": True, "nuevo": False, "termino": t["escribe"]}
+            e["terminos"].append({"escribe": bien, "suena": [mal], "nota": ""})
+            dictionary.guardar_desde_ui(e["terminos"], e["snippets"])
+            return {"ok": True, "nuevo": True, "termino": bien}
+        except Exception as exc:
+            return {"error": f"{type(exc).__name__}: {exc}"}
+
+    # --- fallidos -----------------------------------------------------------
+
+    def fallidos(self) -> dict:
+        try:
+            fallidos_mod.purgar()
+            return {"items": fallidos_mod.listar(),
+                    "dias": fallidos_mod.DIAS_MAXIMO}
+        except Exception as exc:
+            return {"items": [], "error": f"{type(exc).__name__}: {exc}"}
+
+    def audio_fallido(self, ident: str) -> dict:
+        """El WAV como data URL, para el reproductor de la ventana."""
+        import base64
+        datos = fallidos_mod.wav_bytes(ident)
+        if datos is None:
+            return {"error": "Ese audio ya no está."}
+        return {"url": "data:audio/wav;base64," + base64.b64encode(datos).decode()}
+
+    def reintentar_fallido(self, ident: str) -> dict:
+        try:
+            from ..recuperar import recuperar
+            return recuperar(ident)
+        except Exception as exc:
+            return {"error": f"{type(exc).__name__}: {exc}"}
+
+    def borrar_fallido(self, ident: str) -> dict:
+        try:
+            fallidos_mod.borrar(ident)
+            return {"ok": True}
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    # --- inicio y cuenta ----------------------------------------------------
+
+    def inicio(self) -> dict:
+        """Lo que se ve al abrir: el último dictado y cómo va la transcripción."""
+        out = {"ultimo": None, "semana": {}, "fallidos": 0}
+        try:
+            out["fallidos"] = len(fallidos_mod.pendientes())
+        except Exception:
+            pass
+        if not ruta_db().exists():
+            return out
+        try:
+            cfg = load_config()
+            conn = sqlite3.connect(ruta_db())
+            conn.row_factory = sqlite3.Row
+            u = conn.execute(
+                "SELECT id, creado, app, final FROM dictados ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            out["ultimo"] = dict(u) if u else None
+            desde = (date.today() - timedelta(days=6)).isoformat()
+            filas = conn.execute(
+                "SELECT latencia_s, modelo_asr FROM dictados "
+                "WHERE creado >= ? AND latencia_s > 0", (desde,)).fetchall()
+            n = conn.execute("SELECT COUNT(*) FROM dictados WHERE creado >= ?",
+                             (desde,)).fetchone()[0]
+            conn.close()
+            lat = sorted(f["latencia_s"] for f in filas)
+            pct = lambda q: lat[min(len(lat) - 1, int(q * len(lat)))] if lat else 0.0
+            respaldo = sum(1 for f in filas
+                           if cfg.openrouter.fallback_model
+                           and f["modelo_asr"] == cfg.openrouter.fallback_model)
+            out["semana"] = {
+                "dictados": n,
+                "p50_s": pct(0.5), "p90_s": pct(0.9),
+                "respaldo": respaldo, "medidos": len(filas),
+                "respaldo_pct": round(respaldo / len(filas) * 100) if filas else 0,
+                "modelo_respaldo": cfg.openrouter.fallback_model,
+            }
+            return out
+        except Exception as exc:
+            out["error"] = f"{type(exc).__name__}: {exc}"
+            return out
+
+    def cuenta(self) -> dict:
+        """Llave, saldo de OpenRouter, lo gastado en Dilo y lo ahorrado."""
+        cfg = load_config()
+        llave = cfg.openrouter.api_key
+        out = {
+            "llave": {"conectada": bool(llave), "pista": cuenta.pista(llave)},
+            "saldo": cuenta.saldo(llave) if llave else
+                     {"error": "Conecta tu llave para ver el saldo."},
+            "umbral": cuenta.UMBRAL_AVISO_USD,
+            "suscripcion_mes": cuenta.SUSCRIPCION_USD_MES,
+            "gasto": {}, "ahorro": {},
+        }
+        if not ruta_db().exists():
+            return out
+        try:
+            conn = sqlite3.connect(ruta_db())
+            conn.row_factory = sqlite3.Row
+
+            def rango(desde: str | None) -> dict:
+                f = conn.execute(
+                    "SELECT COUNT(*) n, COALESCE(SUM(palabras),0) pal, "
+                    "COALESCE(SUM(audio_s),0) aud, "
+                    "COALESCE(SUM(costo_asr)+SUM(costo_pulido),0) coste, "
+                    "MIN(creado) primero FROM dictados"
+                    + (" WHERE creado >= ?" if desde else ""),
+                    (desde,) if desde else ()).fetchone()
+                return {"dictados": f["n"], "palabras": f["pal"],
+                        "audio_s": f["aud"], "coste": f["coste"],
+                        "primero": f["primero"]}
+
+            hoy = date.today()
+            g = {
+                "mes": rango(hoy.replace(day=1).isoformat()),
+                "d30": rango((hoy - timedelta(days=29)).isoformat()),
+                "todo": rango(None),
+            }
+            conn.close()
+            t = g["todo"]
+            g["por_mil"] = (t["coste"] / t["palabras"] * 1000) if t["palabras"] else 0.0
+            desde = date.fromisoformat(t["primero"][:10]) if t["primero"] else None
+            out["gasto"] = g
+            out["ahorro"] = {**cuenta.ahorro(t["coste"], desde),
+                             "desde": desde.isoformat() if desde else ""}
+            return out
+        except Exception as exc:
+            out["error"] = f"{type(exc).__name__}: {exc}"
+            return out
+
+    def abrir_web(self, destino: str) -> dict:
+        """Solo a destinos conocidos: la URL no la decide la página."""
+        import webbrowser
+        urls = {"llaves": "https://openrouter.ai/settings/keys",
+                "recargar": "https://openrouter.ai/settings/credits"}
+        if destino not in urls:
+            return {"error": "destino desconocido"}
+        webbrowser.open(urls[destino])
+        return {"ok": True}
 
     def gasto(self) -> dict:
         if not ruta_db().exists():
@@ -471,12 +703,13 @@ def main() -> int:
     # escucha que dispara el aviso del cortafuegos de Windows en el primer
     # arranque. Con el contenido en línea no abre ningún puerto.
     ventana = webview.create_window(
-        "Dilo — Ajustes",
+        "Dilo",
         html=HTML.read_text(encoding="utf-8"),
         js_api=api,
-        width=1040,
-        height=720,
-        min_size=(880, 600),
+        width=1120,
+        height=760,
+        # 760 px de ancho mínimo: docs/04-reglas-diseno.md, sección 3.
+        min_size=(760, 560),
         background_color="#171613",
     )
     api._ventana = ventana

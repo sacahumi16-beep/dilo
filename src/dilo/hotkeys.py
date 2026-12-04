@@ -369,3 +369,90 @@ class HotkeyListener:
             if not self._consumed_by_extra:
                 self._emit(HotkeyEvent(Event.PTT_UP, held_s=held))
             self._consumed_by_extra = False
+
+
+# --- atajo de una pulsación ------------------------------------------------
+
+_MODS = {"alt": 0x0001, "ctrl": 0x0002, "shift": 0x0004, "win": 0x0008}
+_MOD_NOREPEAT = 0x4000
+_WM_HOTKEY = 0x0312
+
+
+def parse_atajo(spec: str) -> tuple[int, int]:
+    """«alt+shift+v» -> (modificadores, virtual key) para RegisterHotKey.
+
+    Exige al menos un modificador y una tecla normal: un atajo de una sola
+    letra se dispararía cada vez que alguien escribe.
+    """
+    partes = [p.strip().lower() for p in (spec or "").split("+") if p.strip()]
+    mods, vk = 0, 0
+    for p in partes:
+        if p in _MODS:
+            mods |= _MODS[p]
+        elif len(p) == 1 and p.isascii() and p.isalnum():
+            vk = ord(p.upper())
+        elif p in _KEY_VKS and p not in _MODS:
+            vk = _KEY_VKS[p][0]
+        else:
+            raise ValueError(f"Tecla no soportada en el atajo: {p!r}")
+    if not mods or not vk:
+        raise ValueError(f"El atajo {spec!r} necesita un modificador y una tecla")
+    if mods & _MODS["ctrl"] and mods & _MODS["alt"]:
+        # En teclado español AltGr ES Ctrl+Alt: el atajo saltaría al escribir.
+        raise ValueError("Ctrl+Alt choca con AltGr en el teclado español")
+    return mods, vk
+
+
+class AtajoGlobal:
+    """Un atajo de pulsar y soltar (no de mantener), con `RegisterHotKey`.
+
+    Aquí `RegisterHotKey` sí sirve: no hace falta saber cuánto se mantiene, y
+    Windows se traga la combinación para que no llegue a la app. Vive en su
+    propio hilo con su cola de mensajes, sin tocar el hook ni el polling del
+    dictado. Si otra app ya tiene la combinación, `error` lo dice y Dilo sigue.
+    """
+
+    def __init__(self, spec: str, al_pulsar: Callable[[], None]) -> None:
+        self.spec = spec
+        self._al_pulsar = al_pulsar
+        self._tid = 0
+        self._hilo: threading.Thread | None = None
+        self._listo = threading.Event()
+        self.error: str | None = None
+
+    def start(self) -> None:
+        if not self.spec:
+            return
+        try:
+            self._mods, self._vk = parse_atajo(self.spec)
+        except ValueError as exc:
+            self.error = str(exc)
+            return
+        self._hilo = threading.Thread(target=self._bucle, name="dilo-atajo", daemon=True)
+        self._hilo.start()
+        self._listo.wait(timeout=3.0)
+
+    def _bucle(self) -> None:
+        self._tid = w.kernel32.GetCurrentThreadId()
+        if not w.user32.RegisterHotKey(None, 1, self._mods | _MOD_NOREPEAT, self._vk):
+            self.error = (f"{pretty(self.spec)} ya lo usa otra aplicación "
+                          f"(error {ctypes.get_last_error()})")
+            self._listo.set()
+            return
+        self._listo.set()
+        msg = w.wintypes.MSG()
+        try:
+            while w.user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                if msg.message == _WM_HOTKEY:
+                    try:
+                        self._al_pulsar()
+                    except Exception:
+                        pass
+        finally:
+            w.user32.UnregisterHotKey(None, 1)
+
+    def stop(self) -> None:
+        if self._tid:
+            w.user32.PostThreadMessageW(self._tid, w.WM_QUIT, 0, 0)
+        if self._hilo is not None:
+            self._hilo.join(timeout=2.0)

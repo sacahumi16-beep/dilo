@@ -104,6 +104,8 @@ class HotkeyConfig:
     min_hold_ms: int = 120
     backend: str = "auto"
     poll_ms: int = 12
+    # Pega otra vez el último dictado, donde esté el cursor. "" lo desactiva.
+    repegar: str = "alt+shift+v"
 
 
 @dataclass

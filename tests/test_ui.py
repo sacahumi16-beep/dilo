@@ -52,17 +52,20 @@ def main():
 
     check("la ventana abre y ejecuta JavaScript", bool(datos) and "fallo" not in datos,
           datos.get("fallo", "") or (proc.stderr or "")[-160:])
-    check("el titulo carga", datos.get("titulo") == "Dilo — Ajustes",
-          str(datos.get("titulo")))
-    check("las pestanas se dibujan", (datos.get("pestanas") or 0) >= 5,
+    check("el titulo carga", datos.get("titulo") == "Dilo", str(datos.get("titulo")))
+    check("las secciones se dibujan", (datos.get("pestanas") or 0) >= 7,
           f"{datos.get('pestanas')} botones")
     check("sin errores de JavaScript", datos.get("errores") in ("[]", None),
           str(datos.get("errores")))
     check("JavaScript puede llamar a Python", '"atajo"' in str(datos.get("estado")),
           str(datos.get("estado"))[:80])
     check("el dato de Python llega hasta la pantalla",
-          bool(datos.get("atajo_pintado")),
-          f"el atajo se muestra como {datos.get('atajo_pintado')!r}")
+          "Mantén" in str(datos.get("atajo_pintado")),
+          f"{datos.get('atajo_pintado')!r}")
+    check("inicio muestra el último dictado o su estado vacío",
+          len(str(datos.get("ultimo") or "")) > 10, str(datos.get("ultimo"))[:60])
+    check("inicio dibuja sus cuatro cifras", datos.get("kpis_inicio") == 4,
+          str(datos.get("kpis_inicio")))
     check("las estadisticas cargan", "palabras" in str(datos.get("hero", "")),
           str(datos.get("hero"))[:70])
     check("la fila de metricas se dibuja", (datos.get("kpis") or 0) >= 4,
@@ -71,13 +74,17 @@ def main():
           (datos.get("barras") or 0) >= 1 and (datos.get("ejes") or 0) >= 3,
           f"{datos.get('barras')} barras, {datos.get('ejes')} textos de eje")
     check("una sola serie no lleva leyenda", datos.get("sin_leyenda") is True)
-
-    check("el historial muestra cuanto tardo cada dictado",
-          (datos.get("cols_hist") or 0) >= 5, f"{datos.get('cols_hist')} columnas")
-
+    check("el historial pinta tarjetas", (datos.get("tarjetas_hist") or 0) >= 1,
+          f"{datos.get('tarjetas_hist')} tarjetas")
+    check("fallidos pinta la lista o su estado vacío", datos.get("fallidos_pinta") is True)
+    check("mi cuenta muestra la llave", "Llave de OpenRouter" in str(datos.get("cuenta_llave")),
+          str(datos.get("cuenta_llave"))[:60])
     check("el diccionario se pinta en la tabla",
-          (datos.get("filas_dicc") or 0) >= 1,
-          f"{datos.get('filas_dicc')} filas")
+          (datos.get("filas_dicc") or 0) >= 1, f"{datos.get('filas_dicc')} filas")
+    check("ningún control nativo del navegador", datos.get("nativos") == 0,
+          f"{datos.get('nativos')} controles nativos")
+    check("todos los botones visibles miden lo mismo de alto",
+          datos.get("alturas_boton") in ("[44]", "[]"), str(datos.get("alturas_boton")))
 
     # --- la API, sin interfaz de por medio ---
     api = Api()
@@ -102,12 +109,13 @@ def main():
 
     # No basta con que devuelva una lista: una columna mal escrita hacia que
     # el except devolviera [] y la tabla salia vacia sin que fallara nada.
-    h = api.historial(3)
+    r = api.historial(limite=3)
+    h = r.get("filas", [])
     check("historial() responde", isinstance(h, list))
     check("historial() no viene de una excepcion tragada",
-          not (h and "error" in h[0]), (h[0].get("error", "") if h else ""))
+          "error" not in r, r.get("error", ""))
     if h:
-        for clave in ("creado", "final", "t_total_ms", "t_captura_ms", "t_asr_ms"):
+        for clave in ("id", "creado", "final", "crudo", "t_total_ms", "t_captura_ms", "t_asr_ms"):
             check(f"historial() trae «{clave}»", clave in h[0])
 
     # --- guardar ajustes sin destrozar el TOML ---
