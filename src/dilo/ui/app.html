@@ -224,7 +224,7 @@
     </div>
     <h2>Términos</h2>
     <div class="card"><div class="scroll"><table>
-      <thead><tr><th style="width:32%">Se escribe</th><th>Se oye como…</th><th style="width:40px"></th></tr></thead>
+      <thead><tr><th style="width:20%">Se escribe</th><th style="width:32%">Se oye como…</th><th>Nota para el pulido</th><th style="width:40px"></th></tr></thead>
       <tbody id="tbTerm"></tbody></table></div>
       <button class="b gris" style="margin-top:12px" onclick="addTerm()">+ Añadir término</button>
     </div>
@@ -393,22 +393,31 @@ async function cargarEstado(){
 }
 
 // --- diccionario ---
+// Escapa lo que va dentro de un atributo o de un nodo HTML.
+const esc = v => String(v??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+
 function filaTerm(t){
   const tr=document.createElement("tr");
+  // `id` y `app` viajan de vuelta tal cual: así guardar solo toca el bloque
+  // que cambió y no pierde lo que esta tabla no muestra.
+  if(Number.isInteger(t.id)) tr.dataset.id = t.id;
+  tr.dataset.app = t.app || "";
   tr.innerHTML =
-    `<td><input type="text" value="${(t.escribe||"").replace(/"/g,"&quot;")}" style="min-width:0;width:100%"></td>
-     <td><input type="text" value="${(t.suena||[]).join(", ").replace(/"/g,"&quot;")}" placeholder="cómo suena mal, con comas" style="min-width:0;width:100%"></td>
-     <td><button class="b gris" style="padding:5px 10px">✕</button></td>`;
+    `<td><input type="text" value="${esc(t.escribe)}" style="min-width:0;width:100%"></td>
+     <td><input type="text" value="${esc((t.suena||[]).join(", "))}" placeholder="cómo suena mal, con comas" style="min-width:0;width:100%"></td>
+     <td><input type="text" value="${esc(t.nota)}" placeholder="cuándo sí y cuándo no (opcional)" style="min-width:0;width:100%"></td>
+     <td><button class="b gris" style="padding:5px 10px" aria-label="Quitar término">✕</button></td>`;
   tr.querySelectorAll("input").forEach(i=>i.oninput=marcarSucio);
   tr.querySelector("button").onclick=()=>{tr.remove();marcarSucio()};
   return tr;
 }
 function filaSnip(s){
   const tr=document.createElement("tr");
+  if(Number.isInteger(s.id)) tr.dataset.id = s.id;
   tr.innerHTML =
-    `<td><input type="text" value="${(s.digo||"").replace(/"/g,"&quot;")}" style="min-width:0;width:100%"></td>
-     <td><input type="text" value="${(s.escribe||"").replace(/"/g,"&quot;")}" style="min-width:0;width:100%"></td>
-     <td><button class="b gris" style="padding:5px 10px">✕</button></td>`;
+    `<td><input type="text" value="${esc(s.digo)}" style="min-width:0;width:100%"></td>
+     <td><input type="text" value="${esc(s.escribe)}" style="min-width:0;width:100%"></td>
+     <td><button class="b gris" style="padding:5px 10px" aria-label="Quitar snippet">✕</button></td>`;
   tr.querySelectorAll("input").forEach(i=>i.oninput=marcarSucio);
   tr.querySelector("button").onclick=()=>{tr.remove();marcarSucio()};
   return tr;
@@ -427,10 +436,23 @@ async function cargarDiccionario(){
   const ap=document.getElementById("aprendidos");
   if((d.aprendidos||[]).length){
     ap.className="";
-    ap.innerHTML = d.aprendidos.map(a=>
-      `<div class="fila"><div class="et"><b>${a.escribe}</b>
-       <div class="chips">${a.suena.map(s=>`<span class="chip">${s}</span>`).join("")}</div></div>
-       <span style="color:var(--muted);font-size:12.5px">${a.usos} usos</span></div>`).join("");
+    ap.innerHTML = d.aprendidos.map((a,i)=>
+      `<div class="fila"><div class="et"><b>${esc(a.escribe)}</b>
+       <div class="chips">${a.suena.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}</div></div>
+       <span style="color:var(--muted);font-size:12.5px">${a.usos} usos</span>
+       <button class="b gris" data-i="${i}" data-bloquear="0">Borrar</button>
+       <button class="b gris" data-i="${i}" data-bloquear="1">No aprender esto</button></div>`).join("");
+    ap.querySelectorAll("button").forEach(b=>b.onclick=async ()=>{
+      const a=d.aprendidos[+b.dataset.i], bloquear=b.dataset.bloquear==="1";
+      const r=await window.pywebview.api.olvidar_aprendido(a.escribe, bloquear);
+      if(r.error){ msg(r.error,"mal"); return; }
+      msg(bloquear ? `No volveré a aprender «${a.escribe}».`
+                   : `Olvidado «${a.escribe}».`, "ok");
+      await cargarDiccionario();
+    });
+  } else {
+    ap.className="vacio";
+    ap.textContent="Todavía nada. Cuando el pulido corrija el mismo término tres veces, aparecerá aquí.";
   }
 }
 
@@ -630,14 +652,16 @@ document.getElementById("btnGuardar").onclick = async ()=>{
   const r1 = await window.pywebview.api.guardar_ajustes(cambios);
   if(r1.error){ msg(r1.error,"mal"); return; }
 
+  const idDe = tr => tr.dataset.id === undefined ? null : parseInt(tr.dataset.id,10);
   const terminos = [...document.querySelectorAll("#tbTerm tr")].map(tr=>{
     const i=tr.querySelectorAll("input");
-    return {escribe:i[0].value.trim(),
-            suena:i[1].value.split(",").map(s=>s.trim()).filter(Boolean)};
+    return {id:idDe(tr), escribe:i[0].value.trim(),
+            suena:i[1].value.split(",").map(s=>s.trim()).filter(Boolean),
+            nota:i[2].value.trim(), app:tr.dataset.app||""};
   }).filter(t=>t.escribe);
   const snippets = [...document.querySelectorAll("#tbSnip tr")].map(tr=>{
     const i=tr.querySelectorAll("input");
-    return {digo:i[0].value.trim(), escribe:i[1].value.trim()};
+    return {id:idDe(tr), digo:i[0].value.trim(), escribe:i[1].value.trim()};
   }).filter(s=>s.digo&&s.escribe);
   const r2 = await window.pywebview.api.guardar_diccionario(terminos, snippets);
   if(r2.error){ msg(r2.error,"mal"); return; }

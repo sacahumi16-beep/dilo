@@ -319,13 +319,23 @@ class Store:
             return []
 
     def correcciones_maduras(self, minimo: int = 3) -> list[sqlite3.Row]:
-        """Pares vistos suficientes veces como para volverse regla dura."""
+        """Pares vistos suficientes veces como para volverse regla dura.
+
+        `promovida`: 0 pendiente, 1 ya es término, 2 rechazada desde la ventana
+        («No aprender esto»). Las correcciones van por app, así que un rechazo
+        en una app tiene que bloquear el mismo par en TODAS: si no, la primera
+        app nueva donde se repita lo volvería a aprender.
+        """
         if self.error:
             return []
         try:
             return self._conn().execute(
-                """SELECT oido, correcto, veces FROM correcciones
+                """SELECT oido, correcto, veces FROM correcciones c
                    WHERE veces >= ? AND promovida = 0
+                     AND NOT EXISTS (
+                       SELECT 1 FROM correcciones r
+                       WHERE r.oido = c.oido AND r.correcto = c.correcto
+                         AND r.promovida = 2)
                    ORDER BY veces DESC""",
                 (minimo,),
             ).fetchall()

@@ -27,6 +27,7 @@ TESTS = [
     ("test_asr_fallback.py", "reintento y fallback del ASR", False),
     ("test_asr_hedge.py", "el respaldo no espera al principal", False),
     ("test_cjk.py", "muletillas en chino fuera del texto", False),
+    ("test_diccionario_ui.py", "guardar desde la ventana no borra notas ni abreviaturas", False),
     ("test_gate.py", "filtro de pulido innecesario", False),
     ("test_literales.py", "abreviaturas locales sin red", False),
     ("test_fechas.py", "fechas en palabras a cifras", False),

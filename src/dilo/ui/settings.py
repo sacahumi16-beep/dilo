@@ -166,15 +166,14 @@ class Api:
 
     def diccionario(self) -> dict:
         try:
-            terminos, snippets, _abrevs, err = dictionary.cargar()
-            return {
-                "terminos": [{"escribe": t.escribe, "suena": t.suena,
-                              "app": t.app} for t in terminos],
-                "snippets": [{"digo": s.digo, "escribe": s.escribe}
-                             for s in snippets],
-                "error": err,
-                "aprendidos": self._aprendidos(),
-            }
+            _t, _s, _a, err = dictionary.cargar()
+            if err:
+                return {"error": err, "terminos": [], "snippets": [],
+                        "aprendidos": self._aprendidos()}
+            # Con `id` y con TODOS los campos editables: lo que la ventana
+            # recibe es lo que devuelve, así guardar no pierde nada.
+            return {**dictionary.entradas_editables(), "error": "",
+                    "aprendidos": self._aprendidos()}
         except Exception as exc:
             return {"error": str(exc), "terminos": [], "snippets": [],
                     "aprendidos": []}
@@ -200,37 +199,56 @@ class Api:
             return []
 
     def guardar_diccionario(self, terminos: list, snippets: list) -> dict:
-        try:
-            partes = ["# Diccionario personal de Dilo",
-                      "# Editado desde la ventana de ajustes.",
-                      "# También puedes editarlo a mano: Dilo lo relee al cambiar.",
-                      ""]
-            for t in terminos:
-                escribe = str(t.get("escribe", "")).strip()
-                if not escribe:
-                    continue
-                partes.append("[[termino]]")
-                partes.append(f"escribe = {json.dumps(escribe, ensure_ascii=False)}")
-                suena = [str(s).strip() for s in t.get("suena", []) if str(s).strip()]
-                if suena:
-                    partes.append("suena = " + json.dumps(suena, ensure_ascii=False))
-                app = str(t.get("app", "")).strip()
-                if app:
-                    partes.append(f"app = {json.dumps(app, ensure_ascii=False)}")
-                partes.append("")
-            for s in snippets:
-                digo = str(s.get("digo", "")).strip()
-                escribe = str(s.get("escribe", "")).strip()
-                if not (digo and escribe):
-                    continue
-                partes.append("[[snippet]]")
-                partes.append(f"digo = {json.dumps(digo, ensure_ascii=False)}")
-                partes.append(f"escribe = {json.dumps(escribe, ensure_ascii=False)}")
-                partes.append("")
+        """Aplica lo editado sin tocar lo que la ventana no muestra.
 
-            texto = "\n".join(partes)
-            tomllib.loads(texto)
-            dictionary.ruta().write_text(texto, encoding="utf-8")
+        Antes reescribía el archivo entero y se perdían las notas, el campo
+        `app`, las abreviaturas y los comentarios. Ver
+        `dictionary.guardar_desde_ui`.
+        """
+        try:
+            dictionary.guardar_desde_ui(terminos, snippets)
+            return {"ok": True}
+        except Exception as exc:
+            return {"error": f"{type(exc).__name__}: {exc}"}
+
+    def olvidar_aprendido(self, termino: str, bloquear: bool = False) -> dict:
+        """Quita un término que Dilo aprendió solo.
+
+        `bloquear=False` («Borrar»): se olvida, y podría volver a aprenderse si
+        el pulido repite la corrección otras tres veces.
+        `bloquear=True` («No aprender esto»): además se marca la corrección
+        como rechazada (`promovida = 2`) para TODAS las apps, así no vuelve
+        aunque aparezca en una app nueva. Pasó con «ahorita» → «ahora»: una
+        corrección del pulido, no del reconocedor, que no se quería.
+        """
+        termino = str(termino or "").strip()
+        if not termino or not ruta_db().exists():
+            return {"error": "no hay nada que borrar"}
+        try:
+            conn = sqlite3.connect(ruta_db(), timeout=10)
+            with conn:
+                fila = conn.execute(
+                    "SELECT alias FROM terminos WHERE termino = ? AND origen = 'aprendido'",
+                    (termino,)).fetchone()
+                if fila is None:
+                    return {"error": f"«{termino}» no es un término aprendido"}
+                oidos = [a for a in fila[0].split("\n") if a and not a.startswith("NOTA:")]
+                conn.execute("DELETE FROM terminos WHERE termino = ? AND origen = 'aprendido'",
+                             (termino,))
+                marcas = ",".join("?" * len(oidos)) or "''"
+                if bloquear:
+                    conn.execute(
+                        f"UPDATE correcciones SET promovida = 2 "
+                        f"WHERE correcto = ? AND oido IN ({marcas})",
+                        (termino, *oidos))
+                else:
+                    # Olvidar de verdad: la cuenta vuelve a cero, si no la
+                    # siguiente corrección lo reaprendería al instante.
+                    conn.execute(
+                        f"UPDATE correcciones SET promovida = 0, veces = 0 "
+                        f"WHERE correcto = ? AND oido IN ({marcas})",
+                        (termino, *oidos))
+            conn.close()
             return {"ok": True}
         except Exception as exc:
             return {"error": f"{type(exc).__name__}: {exc}"}
