@@ -27,24 +27,12 @@ from __future__ import annotations
 import ctypes
 import threading
 import time
-from dataclasses import dataclass
-from enum import Enum, auto
 from typing import Callable
 
 from . import winapi as w
-
-
-class Event(Enum):
-    PTT_DOWN = auto()
-    PTT_UP = auto()
-    TOGGLE_HANDSFREE = auto()
-    ABORT = auto()
-
-
-@dataclass
-class HotkeyEvent:
-    kind: Event
-    held_s: float = 0.0
+# Los eventos son comunes a Windows y macOS; se reexportan aquí para que
+# `from .hotkeys import Event, HotkeyEvent` siga funcionando como siempre.
+from .eventos import Event, HotkeyEvent  # noqa: F401
 
 
 # Virtual keys por nombre. Las variantes l*/r* permiten atajos como "rctrl"

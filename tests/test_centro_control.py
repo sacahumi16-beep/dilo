@@ -15,7 +15,13 @@ import numpy as np
 
 sys.path.insert(0, "src")
 
-from dilo import cuenta, hotkeys
+from dilo import cuenta
+from dilo.plataforma import ES_MAC
+
+if ES_MAC:
+    from dilo.mac import teclado as hotkeys
+else:
+    from dilo import hotkeys
 from dilo.learn import dictionary
 from dilo.store import fallidos
 from dilo.store.db import Dictado, Store
@@ -129,18 +135,43 @@ def main():
         check("si Dilo ya corre, no lanza otro", not settings.arrancar_dilo_si_falta()
               and lanzados == [])
         settings.Api._dilo_corriendo = staticmethod(lambda: (False, 0))
-        check("si no corre, lo lanza", settings.arrancar_dilo_si_falta() and len(lanzados) == 1)
-        cmd, kw = lanzados[0]
-        check("con pythonw y -m dilo, sin consola", cmd[-2:] == ["-m", "dilo"]
-              and Path(cmd[0]).name.lower() == "pythonw.exe", str(cmd))
-        check("desacoplado de la ventana", kw["creationflags"] & 0x8 and kw["creationflags"] & 0x200)
+        if ES_MAC:
+            # En Mac, sin llave el dictado solo volvería a abrir la ventana.
+            sin_llave = settings.load_config
+            settings.load_config = lambda: SimpleNamespace(
+                openrouter=SimpleNamespace(api_key=""))
+            try:
+                check("sin llave no lo lanza", not settings.arrancar_dilo_si_falta()
+                      and lanzados == [])
+            finally:
+                settings.load_config = sin_llave
+            check("si no corre, lo lanza",
+                  settings.arrancar_dilo_si_falta(exigir_llave=False) and len(lanzados) == 1)
+            cmd, kw = lanzados[0]
+            check("con -m dilo o por open -n", cmd[-2:] == ["-m", "dilo"]
+                  or cmd[:2] == ["open", "-n"], str(cmd))
+            check("desacoplado de la ventana", kw.get("start_new_session") is True)
+        else:
+            check("si no corre, lo lanza", settings.arrancar_dilo_si_falta() and len(lanzados) == 1)
+            cmd, kw = lanzados[0]
+            check("con pythonw y -m dilo, sin consola", cmd[-2:] == ["-m", "dilo"]
+                  and Path(cmd[0]).name.lower() == "pythonw.exe", str(cmd))
+            check("desacoplado de la ventana", kw["creationflags"] & 0x8 and kw["creationflags"] & 0x200)
     finally:
         subprocess.Popen, settings.Api._dilo_corriendo = popen_real, vivo_real
 
     # --- atajo de pegar de nuevo ---
     print("\n  Atajo para pegar de nuevo")
-    check("alt+shift+v se entiende", hotkeys.parse_atajo("alt+shift+v") == (0x1 | 0x4, ord("V")))
-    for malo in ("v", "alt", "ctrl+alt+v", "alt+shift+ñ"):
+    if ES_MAC:
+        # Máscaras de Quartz (Option 0x80000, Shift 0x20000) y la V del
+        # teclado ANSI (9). En Mac Ctrl+Option no es AltGr: sí se acepta.
+        check("alt+shift+v se entiende",
+              hotkeys.parse_atajo("alt+shift+v") == (0x80000 | 0x20000, 9))
+        malos = ("v", "alt", "alt+shift+ñ")
+    else:
+        check("alt+shift+v se entiende", hotkeys.parse_atajo("alt+shift+v") == (0x1 | 0x4, ord("V")))
+        malos = ("v", "alt", "ctrl+alt+v", "alt+shift+ñ")
+    for malo in malos:
         try:
             hotkeys.parse_atajo(malo)
             check(f"«{malo}» se rechaza", False)

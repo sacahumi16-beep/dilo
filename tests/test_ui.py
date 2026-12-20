@@ -66,16 +66,24 @@ def main():
           len(str(datos.get("ultimo") or "")) > 10, str(datos.get("ultimo"))[:60])
     check("inicio dibuja sus cuatro cifras", datos.get("kpis_inicio") == 4,
           str(datos.get("kpis_inicio")))
-    check("las estadisticas cargan", "palabras" in str(datos.get("hero", "")),
-          str(datos.get("hero"))[:70])
-    check("la fila de metricas se dibuja", (datos.get("kpis") or 0) >= 4,
-          f"{datos.get('kpis')} fichas")
-    check("el grafico dibuja barras y eje",
-          (datos.get("barras") or 0) >= 1 and (datos.get("ejes") or 0) >= 3,
-          f"{datos.get('barras')} barras, {datos.get('ejes')} textos de eje")
+    if "Todavía no hay datos" in str(datos.get("est_vacio") or ""):
+        # Equipo sin dictados todavía (un Mac recién instalado): lo que se
+        # comprueba es que el estado vacío esté diseñado y no salga en blanco.
+        check("sin dictados: las estadísticas muestran su estado vacío", True)
+    else:
+        check("las estadisticas cargan", "palabras" in str(datos.get("hero", "")),
+              str(datos.get("hero"))[:70])
+        check("la fila de metricas se dibuja", (datos.get("kpis") or 0) >= 4,
+              f"{datos.get('kpis')} fichas")
+        check("el grafico dibuja barras y eje",
+              (datos.get("barras") or 0) >= 1 and (datos.get("ejes") or 0) >= 3,
+              f"{datos.get('barras')} barras, {datos.get('ejes')} textos de eje")
     check("una sola serie no lleva leyenda", datos.get("sin_leyenda") is True)
-    check("el historial pinta tarjetas", (datos.get("tarjetas_hist") or 0) >= 1,
-          f"{datos.get('tarjetas_hist')} tarjetas")
+    if "Todavía no has dictado nada" in str(datos.get("hist_texto") or ""):
+        check("sin dictados: el historial muestra su estado vacío", True)
+    else:
+        check("el historial pinta tarjetas", (datos.get("tarjetas_hist") or 0) >= 1,
+              f"{datos.get('tarjetas_hist')} tarjetas")
     check("fallidos pinta la lista o su estado vacío", datos.get("fallidos_pinta") is True)
     check("mi cuenta muestra la llave", "Llave de OpenRouter" in str(datos.get("cuenta_llave")),
           str(datos.get("cuenta_llave"))[:60])
@@ -95,9 +103,14 @@ def main():
 
     mics = api.microfonos()
     check("microfonos() devuelve algo", len(mics) > 0, f"{len(mics)} entradas")
-    check("prefiere WASAPI cuando existe",
-          any(m.get("api") == "Windows WASAPI" for m in mics),
-          str([m.get("api") for m in mics]))
+    if sys.platform == "darwin":
+        check("los micrófonos vienen de Core Audio",
+              any(m.get("api") == "Core Audio" for m in mics),
+              str([m.get("api") for m in mics]))
+    else:
+        check("prefiere WASAPI cuando existe",
+              any(m.get("api") == "Windows WASAPI" for m in mics),
+              str([m.get("api") for m in mics]))
 
     d = api.diccionario()
     check("diccionario() responde", "terminos" in d and "snippets" in d)

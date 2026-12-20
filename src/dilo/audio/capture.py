@@ -15,10 +15,17 @@ perfecto, pero deja el LED encendido de forma permanente y es peor para la
 privacidad. Como compensación, tras un dictado el stream queda abierto unos
 segundos: los dictados seguidos sí tienen pre-roll completo y cero latencia
 de apertura.
+
+**En macOS, 16 kHz directos.** Core Audio convierte la frecuencia él solo:
+se pide el micrófono a 16 kHz y llegan 16 kHz, sin decimar en Python. WASAPI
+en modo compartido no lo hace, por eso en Windows se captura a la frecuencia
+nativa y se decima aquí. Si un aparato no acepta 16 kHz, se reintenta a su
+frecuencia nativa, como en Windows.
 """
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
@@ -26,6 +33,8 @@ import numpy as np
 import sounddevice as sd
 
 PREFERRED_HOST_APIS = ("Windows WASAPI", "Windows WDM-KS", "Windows DirectSound", "MME")
+
+_MAC = sys.platform == "darwin"
 
 
 def _host_api_name(index: int) -> str:
@@ -46,7 +55,8 @@ def resolve_candidates(name: str = "") -> list[int]:
     devices = sd.query_devices()
     inputs = [(i, d) for i, d in enumerate(devices) if d["max_input_channels"] > 0]
     if not inputs:
-        raise ValueError("Windows no reporta ningún micrófono")
+        raise ValueError("macOS no reporta ningún micrófono" if _MAC
+                         else "Windows no reporta ningún micrófono")
 
     if name:
         needle = name.lower()
@@ -154,16 +164,19 @@ class AudioCapture:
 
     # --- configuración por dispositivo --------------------------------------
 
-    def _configure(self, index: int | None) -> None:
+    def _configure(self, index: int | None, nativa: bool = False) -> None:
         """Fija frecuencia nativa y factor de decimación para un dispositivo.
 
         WASAPI en modo compartido solo acepta la frecuencia nativa, así que
-        capturamos ahí y decimamos nosotros.
+        capturamos ahí y decimamos nosotros. En macOS se pide directamente la
+        de salida (Core Audio convierte), salvo que `nativa` diga lo contrario.
         """
         try:
             info = sd.query_devices(index, kind="input")
             native = int(info["default_samplerate"])
         except Exception:
+            native = self.sample_rate
+        if _MAC and not nativa:
             native = self.sample_rate
         self.native_rate = native
         self.factor = max(1, native // self.sample_rate)
@@ -203,8 +216,12 @@ class AudioCapture:
 
             t0 = time.perf_counter()
             errors: list[str] = []
-            for index in self.candidates:
-                self._configure(index)
+            # En macOS cada aparato se prueba primero a 16 kHz y, si no lo
+            # acepta, a su frecuencia nativa. En Windows, solo a la nativa.
+            intentos = [(i, nat) for i in self.candidates
+                        for nat in ((False, True) if _MAC else (False,))]
+            for index, nativa in intentos:
+                self._configure(index, nativa)
                 needed = self.native_rate * self._ring_seconds
                 if needed != self._capacity:
                     self._capacity = needed

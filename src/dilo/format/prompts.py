@@ -10,6 +10,8 @@ misma pregunta, no «París». Por eso las reglas lo repiten de varias formas.
 
 from __future__ import annotations
 
+import sys
+
 SYSTEM = """\
 Eres un corrector de transcripciones de voz. Recibes texto crudo de un motor de
 reconocimiento de voz y devuelves ese mismo texto, limpio y listo para enviar.
@@ -66,6 +68,37 @@ APP_STYLES: dict[str, str] = {
     "notion": "Documento. Estructura en párrafos limpios.",
     "obsidian": "Notas personales. Directo, sin florituras.",
 }
+
+# macOS. Allí `process` es el nombre de la app como sale en el Dock («Slack»,
+# «Code», «Terminal», «Mensajes»), y las de Apple vienen traducidas al idioma
+# del sistema: por eso van los dos nombres. Solo en Mac: en Windows el mapa
+# se queda como estaba.
+_TERMINAL = APP_STYLES["windowsterminal"]
+_APP_STYLES_MAC = {
+    "terminal": _TERMINAL,
+    "iterm": _TERMINAL,
+    "warp": _TERMINAL,
+    "ghostty": _TERMINAL,
+    "alacritty": _TERMINAL,
+    "kitty": _TERMINAL,
+    "wezterm": _TERMINAL,
+    "mail": APP_STYLES["thunderbird"],
+    "correo": APP_STYLES["thunderbird"],
+    "spark": APP_STYLES["thunderbird"],
+    "mensajes": "Chat personal. Muy informal, frases cortas.",
+    "messages": "Chat personal. Muy informal, frases cortas.",
+    "telegram": "Chat. Informal, frases cortas.",
+    "signal": "Chat personal. Muy informal, frases cortas.",
+    "cursor": APP_STYLES["code"],
+    "zed": APP_STYLES["code"],
+    "sublime": APP_STYLES["code"],
+    "windsurf": APP_STYLES["code"],
+    "notas": APP_STYLES["obsidian"],
+    "notes": APP_STYLES["obsidian"],
+    "bear": APP_STYLES["obsidian"],
+}
+if sys.platform == "darwin":
+    APP_STYLES.update(_APP_STYLES_MAC)
 
 
 def app_style(process: str) -> str:

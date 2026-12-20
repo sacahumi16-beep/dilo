@@ -359,6 +359,11 @@ def bloque_c():
     print()
     print("  --- C. todos los textos reales de dilo.db ---")
     ruta = ruta_db()
+    if not ruta.exists():
+        # Un equipo recién instalado (el Mac, por ejemplo) aún no tiene
+        # dictados: no hay textos reales que repasar.
+        print(f"  (se salta: no existe {ruta.name} en este equipo)")
+        return
     con = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
     try:
         filas = con.execute(

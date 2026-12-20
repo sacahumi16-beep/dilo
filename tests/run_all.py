@@ -43,6 +43,19 @@ TESTS = [
     ("test_app_e2e.py", "app completa extremo a extremo", True),
 ]
 
+# Las que prueban piezas de Windows (hook, WASAPI, SMTC, el orbe Win32). En Mac
+# se cambian por su equivalente; el resto de la suite es la misma.
+SOLO_WINDOWS = {
+    "test_hotkeys.py", "test_hook_live.py", "test_rctrl_live.py",
+    "test_capture_wasapi.py", "test_media.py", "test_overlay_monitors.py",
+    "test_app_e2e.py",
+}
+SOLO_MAC = [
+    ("test_teclado_mac.py", "atajo de macOS (event tap, simulado)", False),
+]
+if sys.platform == "darwin":
+    TESTS = SOLO_MAC + [t for t in TESTS if t[0] not in SOLO_WINDOWS]
+
 
 def main() -> int:
     here = Path(__file__).parent
@@ -57,7 +70,7 @@ def main() -> int:
         if proc.returncode != 0:
             failed.append(name)
         if uses_audio:
-            time.sleep(2.0)  # que Windows suelte el micrófono
+            time.sleep(2.0)  # que el sistema suelte el micrófono
 
     print(f"\n{'=' * 64}")
     if failed:

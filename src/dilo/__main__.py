@@ -1,6 +1,8 @@
-﻿"""Dilo — dictado por voz para Windows.
+﻿"""Dilo — dictado por voz para Windows y macOS.
 
-Fase 1: hotkey -> grabar -> ASR -> inyectar. Sin etapa de pulido todavía.
+Hotkey -> grabar -> ASR -> pulir -> inyectar. Esta máquina de estados es la
+misma en los dos sistemas; lo que cambia (teclado, pegado, orbe, bandeja o
+barra de menú, música) se elige abajo, una sola vez, según la plataforma.
 """
 
 from __future__ import annotations
@@ -23,22 +25,39 @@ from .audio.vad import Segmenter
 from . import cuenta, log, media
 from .config import Config, empaquetado, load_config, project_root
 from .context import window
-from .hotkeys import AtajoGlobal, Event, HotkeyEvent, HotkeyListener, pretty
+from .eventos import Event, HotkeyEvent
 from .format import commands, fechas as fmt_fechas, literales
 from .format.gate import necesita_pulido
 from .format.pipeline import Formatter
 from .learn import corrections, dictionary, style
-from .output.inject import TextInjector
-from .output.overlay import Overlay
-from .output.tray import Tray
+from .plataforma import ES_MAC
 from .store import fallidos
 from .store.db import Dictado, Store
-from . import winapi as w
+
+if ES_MAC:
+    from .mac import sistema as mac
+    from .mac.barra import Tray
+    from .mac.inyectar import TextInjector
+    from .mac.medios import MediaController
+    from .mac.orbe import Overlay
+    from .mac.teclado import AtajoGlobal, HotkeyListener, pretty
+else:
+    from . import winapi as w
+    from .hotkeys import AtajoGlobal, HotkeyListener, pretty
+    from .output.inject import TextInjector
+    from .output.overlay import Overlay
+    from .output.tray import Tray
+    MediaController = media.MediaController
+
+# Dónde vive el icono de Dilo, para los mensajes.
+_ICONO = "la barra de menú" if ES_MAC else "la bandeja"
 
 
-
-def _abrir(ruta) -> None:
-    """Abre un archivo o carpeta con la aplicación por defecto de Windows."""
+def _abrir(ruta, como_texto: bool = False) -> None:
+    """Abre un archivo o carpeta con la aplicación por defecto del sistema."""
+    if ES_MAC:
+        mac.abrir(ruta, como_texto=como_texto)
+        return
     import os
     try:
         os.startfile(str(ruta))
@@ -62,6 +81,9 @@ def _abrir_ajustes() -> None:
     propio .exe con una bandera. En desarrollo se sigue usando el .bat, que es
     lo que ya funcionaba y lo que el usuario tiene en el escritorio.
     """
+    if ES_MAC:
+        mac.lanzar_ajustes()
+        return
     import subprocess
     if empaquetado():
         try:
@@ -74,6 +96,10 @@ def _abrir_ajustes() -> None:
 
 def beep(kind: str, enabled: bool) -> None:
     if not enabled:
+        return
+    if ES_MAC:
+        from .mac.sonidos import pitido
+        pitido(kind)
         return
     import winsound
 
@@ -133,7 +159,7 @@ class Dilo:
             shift_paste_processes=cfg.output.shift_paste_processes,
         )
         self.store = Store() if cfg.store.enabled else None
-        self.media = media.MediaController(enabled=cfg.media.pause_playback)
+        self.media = MediaController(enabled=cfg.media.pause_playback)
         self.orb = Overlay(
             enabled=cfg.ui.orb,
             level_source=lambda: self.capture.level,
@@ -170,19 +196,25 @@ class Dilo:
             cfg.hotkeys.repegar,
             lambda: threading.Thread(target=self._repegar, daemon=True).start())
         self._salir = threading.Event()
+        acciones = {
+            "Abrir Dilo": _abrir_ajustes,
+            "Pegar de nuevo el último dictado": lambda: threading.Thread(
+                target=self._repegar, daemon=True).start(),
+            "Reintentar lo último que falló": self._reintentar_ultimo,
+            "Editar diccionario": lambda: _abrir(project_root() / "diccionario.toml",
+                                                 como_texto=True),
+            "Ver gasto": lambda: _lanzar_bat("Ver gasto.bat"),
+            "Ver registro": lambda: _abrir(project_root() / "dilo.log"),
+            "-": lambda: None,
+            "Abrir la carpeta de Dilo": lambda: _abrir(project_root()),
+        }
+        if ES_MAC:
+            # Es un .bat de Windows. En Mac el gasto se ve en la ventana
+            # (Cuenta), que es la misma información.
+            del acciones["Ver gasto"]
         self.tray = Tray(
             titulo="Dilo · listo para dictar",
-            acciones={
-                "Abrir Dilo": _abrir_ajustes,
-                "Pegar de nuevo el último dictado": lambda: threading.Thread(
-                    target=self._repegar, daemon=True).start(),
-                "Reintentar lo último que falló": self._reintentar_ultimo,
-                "Editar diccionario": lambda: _abrir(project_root() / "diccionario.toml"),
-                "Ver gasto": lambda: _lanzar_bat("Ver gasto.bat"),
-                "Ver registro": lambda: _abrir(project_root() / "dilo.log"),
-                "-": lambda: None,
-                "Abrir la carpeta de Dilo": lambda: _abrir(project_root()),
-            },
+            acciones=acciones,
             al_salir=self._salir.set,
         ) if cfg.ui.tray else None
 
@@ -205,7 +237,10 @@ class Dilo:
             return
         # Cerrar la ventana con la X mataba el proceso sin limpiar: la música
         # se quedaba pausada. El registro no tenía ni una línea "fin".
-        w.on_console_close(self.shutdown)
+        # (En Mac no hay consola que cerrar: las señales y el cierre de sesión
+        # los atiende mac/app.py.)
+        if not ES_MAC:
+            w.on_console_close(self.shutdown)
         if self.store is not None:
             self.store.start()
             if self.store.error:
@@ -227,8 +262,26 @@ class Dilo:
         if self.tray is not None:
             self.tray.start()
             if self.tray.error:
-                print(f"  (bandeja no disponible: {self.tray.error})")
+                print(f"  ({_ICONO} no disponible: {self.tray.error})")
                 self.tray = None
+        if ES_MAC and self.listener.hook_error is not None and self.tray is not None:
+            # Sin el permiso de Accesibilidad no llega ninguna tecla. macOS ya
+            # mostró su aviso; este se queda en el Centro de notificaciones.
+            self.tray.notificar(
+                "Dilo necesita el permiso de Accesibilidad",
+                "Ajustes del Sistema → Privacidad y seguridad → Accesibilidad → "
+                "activa Dilo. Empieza a funcionar solo, sin reiniciar.",
+                aviso=True)
+        if ES_MAC and mac.ruta_bundle() is not None:
+            # El aviso del micrófono, ya y no en el primer dictado.
+            permiso = mac.microfono(pedir=True)
+            log.write(f"micrófono: permiso {permiso}")
+            if permiso == "no" and self.tray is not None:
+                self.tray.notificar(
+                    "Dilo no tiene permiso para el micrófono",
+                    "Ajustes del Sistema → Privacidad y seguridad → Micrófono → "
+                    "activa Dilo, y vuelve a abrir Dilo.",
+                    aviso=True)
         self.orb.start()
         if self.orb.error:
             print(f"  (el orbe no se pudo crear: {self.orb.error})")
@@ -251,7 +304,10 @@ class Dilo:
                 print(f"  {quedan} dictado(s) sin transcribir: Ajustes → Fallidos")
         except Exception as exc:
             log.write(f"fallidos: no pude revisar la carpeta: {exc}")
-        self._watch_raw_keys()
+        if not ES_MAC:
+            # En Mac lo anota el propio event tap la primera vez que ve cada
+            # tecla, sin un hilo sondeando el teclado.
+            self._watch_raw_keys()
         self._vigilar_saldo()
         self._heartbeat()
         self._vigilar_archivos()
@@ -271,15 +327,21 @@ class Dilo:
               f"({len(self._candidates)} candidatos)")
         print(f"  Detección de teclas: {self.listener.active_backends}")
         if self.listener.hook_error is not None:
-            print(f"  (el hook falló: {self.listener.hook_error} — "
-                  f"sigo con polling, pero {chord}+{hf} escribirá un espacio)")
+            if ES_MAC:
+                print(f"  ({self.listener.hook_error})")
+            else:
+                print(f"  (el hook falló: {self.listener.hook_error} — "
+                      f"sigo con polling, pero {chord}+{hf} escribirá un espacio)")
         print(f"\n  Mantener {chord}   -> dictar (push-to-talk)")
         print(f"  {chord}+{hf}        -> manos libres (toggle)")
         print("  Esc mientras graba    -> cancelar")
         print("  Ctrl+C aquí           -> salir\n")
 
         if self.tray is not None:
-            print("  Icono en la bandeja: clic derecho para el menú y para salir.")
+            if ES_MAC:
+                print("  Icono en la barra de menú: clic para el menú y para salir.")
+            else:
+                print("  Icono en la bandeja: clic derecho para el menú y para salir.")
 
         try:
             while not self._salir.is_set():
@@ -397,12 +459,18 @@ class Dilo:
             log.write("repegar: no hay ningún dictado todavía")
             beep("error", self.cfg.ui.beep)
             return
-        fin = time.perf_counter() + 1.5
-        mods = (w.VK_LMENU, w.VK_RMENU, w.VK_LSHIFT, w.VK_RSHIFT,
-                w.VK_LCONTROL, w.VK_RCONTROL, w.VK_LWIN, w.VK_RWIN)
-        while any(w.is_key_down(v) for v in mods) and time.perf_counter() < fin:
-            time.sleep(0.02)
-        w.release_stuck_modifiers()
+        if ES_MAC:
+            # Las teclas que publica Dilo llevan sus modificadores puestos a
+            # mano, así que basta con esperar a que sueltes ⌥⇧.
+            from .mac.teclado import esperar_modificadores_sueltos
+            esperar_modificadores_sueltos(1.5)
+        else:
+            fin = time.perf_counter() + 1.5
+            mods = (w.VK_LMENU, w.VK_RMENU, w.VK_LSHIFT, w.VK_RSHIFT,
+                    w.VK_LCONTROL, w.VK_RCONTROL, w.VK_LWIN, w.VK_RWIN)
+            while any(w.is_key_down(v) for v in mods) and time.perf_counter() < fin:
+                time.sleep(0.02)
+            w.release_stuck_modifiers()
         out = texto + (" " if self.cfg.output.trailing_space else "")
         self.injector.inject(out)
         log.write(f'repegar: "{texto[:60]}" en {window.current().app or "?"}')
@@ -563,6 +631,27 @@ class Dilo:
         """
         esperadas = cada_s / (self.cfg.hotkeys.poll_ms / 1000.0)
 
+        def latir_eventos():
+            # En Mac no hay sondeo que vigilar: el tap atiende eventos. Lo que
+            # dice algo aquí es cuántas teclas vio y cuántas veces macOS tuvo
+            # que reactivarlo.
+            while not self._shutdown_done:
+                time.sleep(cada_s)
+                if self._shutdown_done:
+                    return
+                log.write(
+                    f"latido · vivo · {self.listener.active_backends} · "
+                    f"{self.listener.keys_seen} teclas vistas · "
+                    f"{self.listener.chords} acordes · "
+                    f"{self._session_count} dictados · tap reactivado "
+                    f"{getattr(self.listener, 'reactivaciones', 0)} veces"
+                )
+
+        if not getattr(self.listener, "sondea", True):
+            threading.Thread(target=latir_eventos, name="dilo-latido",
+                             daemon=True).start()
+            return
+
         def latir():
             previo = self.listener.polls
             while not self._shutdown_done:
@@ -637,7 +726,13 @@ class Dilo:
             )
         log.write(f"fin · {self._session_count} dictados · "
                   f"${self._session_cost:.4f}")
-        if self._session_count == 0:
+        if self._session_count == 0 and ES_MAC:
+            log.write("DIAGNÓSTICO: no hubo ningún dictado en esta sesión. "
+                      "Si tampoco aparece arriba una línea 'tecla ... vista por "
+                      "el sistema', la tecla nunca llegó a Dilo: casi siempre "
+                      "es el permiso de Accesibilidad. Si sí aparece pero no "
+                      "hubo dictados, el fallo está en la lógica del atajo.")
+        elif self._session_count == 0:
             log.write("DIAGNÓSTICO: no hubo ningún dictado en esta sesión. "
                       "Si tampoco aparece arriba una línea 'tecla ... vista por "
                       "el sistema', la tecla del atajo nunca llegó a Windows "
@@ -668,6 +763,12 @@ class Dilo:
                 # Cancelación explícita del usuario: aquí SÍ se descarta.
                 self._parar_manos_libres(vaciar=False)
             self._cancel()
+        elif ev.kind is Event.PTT_CANCEL:
+            # Mac: la Option del atajo era parte de otra combinación (⌥2 para
+            # la @). Ni se transcribe ni suena. En manos libres no aplica: ahí
+            # puedes escribir con Option sin cortar el dictado.
+            if not self._handsfree:
+                self._cancel(quiet=True)
 
     # --- manos libres -------------------------------------------------------
 
@@ -874,7 +975,7 @@ class Dilo:
             self._tray_state("error")
             beep("error", self.cfg.ui.beep)
             print(f"  ✕ error de transcripción: {_short_error(exc)}")
-            print("     El audio quedó guardado: Ajustes → Fallidos, o bandeja → «Reintentar»")
+            print(f"     El audio quedó guardado: Ajustes → Fallidos, o {_ICONO} → «Reintentar»")
             return
 
         # Muletillas en chino («嗯。») pegadas a texto real. Va ANTES de todo
@@ -1043,6 +1144,10 @@ def debug_keys(cfg: Config) -> int:
     Sirve para responder la primera pregunta cuando algo no funciona:
     ¿el acorde llega siquiera al programa?
     """
+    if ES_MAC:
+        from .mac.teclado import debug_teclas
+        return debug_teclas(cfg.hotkeys.ptt, cfg.hotkeys.handsfree_key)
+
     import ctypes
 
     q: queue.Queue[HotkeyEvent] = queue.Queue()
@@ -1169,8 +1274,9 @@ def main() -> int:
         pass
 
     # Antes de crear cualquier ventana: si no, el orbe sale borroso en
-    # pantallas escaladas (la tuya está al 125 %).
-    w.set_dpi_awareness()
+    # pantallas escaladas (la tuya está al 125 %). macOS ya escala solo.
+    if not ES_MAC:
+        w.set_dpi_awareness()
 
     parser = argparse.ArgumentParser(prog="dilo", description="Dictado por voz")
     parser.add_argument(
@@ -1201,7 +1307,14 @@ def main() -> int:
     if args.debug_keys:
         return debug_keys(cfg)
 
-    if not w.claim_single_instance():
+    if ES_MAC and not cfg.openrouter.api_key and mac.ruta_bundle() is not None:
+        # Primer arranque de Dilo.app: sin llave no hay consola donde pedirla,
+        # así que se abre la ventana, que tiene el campo para pegarla. Al
+        # conectarla, la ventana arranca el dictado sola.
+        from .ui.settings import main as ajustes_main
+        return ajustes_main()
+
+    if not (mac.reclamar_instancia("dilo") if ES_MAC else w.claim_single_instance()):
         print(
             "\n  Ya hay otra instancia de Dilo corriendo.\n"
             "  Dos instancias dibujan dos orbes y ambas reaccionan al mismo\n"
@@ -1246,6 +1359,12 @@ def main() -> int:
         )
         return 1
 
+    if ES_MAC:
+        # La barra de menú y el orbe exigen el hilo principal: ahí corre
+        # AppKit y el dictado va en un hilo propio (ver mac/app.py).
+        from .mac.app import correr
+        correr(Dilo(cfg))
+        return 0
     Dilo(cfg).run()
     return 0
 

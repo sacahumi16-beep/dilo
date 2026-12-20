@@ -1,15 +1,25 @@
 """Contexto de la ventana activa.
 
-En la fase 1 solo se usa para decidir el atajo de pegado. En la fase 5 esto
-alimenta al formatter (proceso + título) para que el tono cambie solo entre
-Slack, Gmail y un IDE, que es la "Context Awareness" de Wispr Flow.
+Alimenta al pulido (proceso + título) para que el tono cambie solo entre
+Slack, el correo y un editor de código, y decide dónde se pega el texto.
+
+En Windows `process` es el ejecutable («slack.exe») y en macOS el nombre de
+la app tal como sale en el Dock («Slack», «Code», «Terminal»).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .. import winapi as w
+from ..plataforma import ES_MAC
+
+if ES_MAC:
+    from ..mac.sistema import app_activa as _activa
+else:
+    from .. import winapi as w
+
+    def _activa() -> tuple[str, str]:
+        return w.foreground_window_info()
 
 
 @dataclass
@@ -23,5 +33,5 @@ class WindowContext:
 
 
 def current() -> WindowContext:
-    process, title = w.foreground_window_info()
+    process, title = _activa()
     return WindowContext(process=process, title=title)

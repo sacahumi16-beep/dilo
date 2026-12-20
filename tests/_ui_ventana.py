@@ -57,11 +57,16 @@ def inspeccionar(ventana):
             "document.querySelectorAll('#svgDias text').length")
         RESULTADO["sin_leyenda"] = ventana.evaluate_js(
             "document.querySelectorAll('#estadisticas .leyenda').length === 0")
+        # Un equipo sin dictados (recién instalado) muestra el estado vacío.
+        RESULTADO["est_vacio"] = ventana.evaluate_js(
+            "(e => e && !e.hidden ? e.textContent : '')(document.getElementById('estVacio'))")
 
         ventana.evaluate_js("ir('historial')")
         time.sleep(2.5)
         RESULTADO["tarjetas_hist"] = ventana.evaluate_js(
             "document.querySelectorAll('#hLista .card[data-id]').length")
+        RESULTADO["hist_texto"] = ventana.evaluate_js(
+            "(document.getElementById('hLista')||{}).textContent||''")
 
         ventana.evaluate_js("ir('fallidos')")
         time.sleep(1.5)
@@ -100,7 +105,8 @@ def main() -> int:
         "Dilo", html=html, js_api=Api(), width=1120, height=760,
     )
     threading.Thread(target=inspeccionar, args=(ventana,), daemon=True).start()
-    webview.start(gui="edgechromium")
+    # En Mac pywebview usa WebKit; en Windows se fuerza WebView2.
+    webview.start(**({} if sys.platform == "darwin" else {"gui": "edgechromium"}))
     print("RESULTADO_JSON " + json.dumps(RESULTADO, ensure_ascii=False))
     return 0
 

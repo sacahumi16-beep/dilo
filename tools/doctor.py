@@ -1,6 +1,7 @@
 """Diagnóstico guiado completo. Un solo comando, un solo reporte.
 
-    .venv\\Scripts\\python.exe tools\\doctor.py
+    .venv\\Scripts\\python.exe tools\\doctor.py      (Windows)
+    .venv/bin/python tools/doctor.py               (macOS, desde Terminal)
 
 Te va pidiendo cosas (habla, mantén la tecla) y al final imprime un veredicto
 por cada parte del sistema. Pega ese reporte y se sabe exactamente qué falla.
@@ -8,7 +9,6 @@ por cada parte del sistema. Pega ese reporte y se sabe exactamente qué falla.
 
 from __future__ import annotations
 
-import ctypes
 import queue
 import sys
 import threading
@@ -16,13 +16,22 @@ import time
 
 import numpy as np
 
-from dilo import winapi as w
 from dilo.asr.openrouter_stt import OpenRouterSTT
 from dilo.audio.capture import AudioCapture, resolve_device
 from dilo.audio.encode import rms_dbfs
 from dilo.config import load_config
-from dilo.hotkeys import HotkeyListener, pretty
-from dilo.output.overlay import Overlay
+from dilo.plataforma import ES_MAC
+
+if ES_MAC:
+    from dilo.mac import sistema as mac
+    from dilo.mac.orbe import Overlay
+    from dilo.mac.teclado import HotkeyListener, pretty
+else:
+    import ctypes
+
+    from dilo import winapi as w
+    from dilo.hotkeys import HotkeyListener, pretty
+    from dilo.output.overlay import Overlay
 
 results: list[tuple[str, bool, str]] = []
 
@@ -55,9 +64,20 @@ def countdown(seconds: float, label: str) -> None:
 def check_env(cfg):
     print("\n[1/5] Entorno\n")
     print(f"  Python        {sys.version.split()[0]}")
-    print(f"  DPI awareness {w.set_dpi_awareness()}")
-    admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
-    print(f"  Elevado       {'sí' if admin else 'no'}")
+    if ES_MAC:
+        import platform
+        print(f"  macOS         {platform.mac_ver()[0]} ({platform.machine()})")
+        # Los permisos de macOS son de la app que corre esto. Desde Terminal,
+        # cuentan los de Terminal, no los de Dilo.app.
+        print("  Permisos de   " + ("Dilo.app" if mac.ruta_bundle() else
+                                    "la terminal (no los de Dilo.app)"))
+        record("permiso de Accesibilidad", mac.accesibilidad(),
+               "Ajustes del Sistema → Privacidad y seguridad → Accesibilidad")
+        print(f"  Micrófono     permiso: {mac.microfono()}")
+    else:
+        print(f"  DPI awareness {w.set_dpi_awareness()}")
+        admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        print(f"  Elevado       {'sí' if admin else 'no'}")
     print(f"  Atajo         {pretty(cfg.hotkeys.ptt)}  ({cfg.hotkeys.ptt})")
     print(f"  Backend       {cfg.hotkeys.backend}")
     print(f"  Modelo        {cfg.openrouter.stt_model}")
@@ -92,8 +112,10 @@ def check_mic(cfg) -> np.ndarray | None:
     except Exception as exc:
         record("abrir el micrófono", False, str(exc))
         return None
-    record("abrir el micrófono", True, "el icono de micrófono debe salir "
-           "ahora en la barra de tareas")
+    record("abrir el micrófono", True,
+           "el punto naranja del micrófono debe salir arriba a la derecha"
+           if ES_MAC else
+           "el icono de micrófono debe salir ahora en la barra de tareas")
 
     time.sleep(0.5)
     print("\n  >>> HABLA AHORA, normal, durante 5 segundos.\n")
@@ -118,7 +140,11 @@ def check_mic(cfg) -> np.ndarray | None:
     record("llegan muestras", len(samples) > 0, f"{len(samples)} muestras")
     heard = dbfs > -50
     record("se oye tu voz", heard, f"{dbfs:.0f} dBFS (pico del medidor {peak:.2f})")
-    if not heard:
+    if not heard and ES_MAC:
+        print("      El micrófono abre pero no entra señal. Si es la primera vez,")
+        print("      macOS da silencio hasta que permites el micrófono. Revisa")
+        print("      también la entrada en Ajustes del Sistema → Sonido.")
+    elif not heard:
         print("      El micrófono abre pero no entra señal. Revisa que el Yeti")
         print("      no esté silenciado por su botón físico, y que sea el")
         print("      dispositivo de entrada por defecto en Windows.")
@@ -128,7 +154,46 @@ def check_mic(cfg) -> np.ndarray | None:
 # --- 3. teclado --------------------------------------------------------------
 
 
+def check_keys_mac(cfg):
+    """El atajo en macOS: un event tap. Sin «GetAsyncKeyState»: lo que dice
+    si la tecla llega es el contador de eventos que ve el tap."""
+    print("\n[3/5] Teclado\n")
+    q: queue.Queue = queue.Queue()
+    listener = HotkeyListener(q.put, ptt=cfg.hotkeys.ptt,
+                              handsfree_key=cfg.hotkeys.handsfree_key)
+    vistos = {"n": 0}
+    original = listener._handle
+
+    def espia(tipo, codigo, flags, repite):
+        vistos["n"] += 1
+        return original(tipo, codigo, flags, repite)
+
+    # Antes de start(): el tap se suscribe a lo que haya en _handle entonces.
+    listener._handle = espia
+    listener.start()
+    record("detector activo", listener.hook_error is None,
+           str(listener.hook_error or listener.active_backends))
+
+    print(f"\n  >>> MANTÉN PRESIONADA la tecla {pretty(cfg.hotkeys.ptt)} "
+          f"durante 4 segundos.\n")
+    countdown(4.5, "manteniendo...")
+
+    events = []
+    while not q.empty():
+        events.append(q.get().kind.name)
+    record("macOS le entrega las teclas", vistos["n"] > 0,
+           f"{vistos['n']} eventos")
+    record("el atajo dispara el dictado", "PTT_DOWN" in events,
+           f"eventos: {events or 'ninguno'}")
+    if vistos["n"] == 0:
+        print("\n      >>> No llegó ninguna tecla. Falta el permiso de")
+        print("          Accesibilidad para la app desde la que corres esto.")
+    listener.stop()
+
+
 def check_keys(cfg):
+    if ES_MAC:
+        return check_keys_mac(cfg)
     print("\n[3/5] Teclado\n")
     q: queue.Queue = queue.Queue()
     listener = HotkeyListener(
@@ -202,7 +267,8 @@ def check_orb():
         return
     orb.set_state("recording")
     orb.set_level(0.7)
-    print("  >>> Mira ABAJO AL CENTRO de la pantalla: debe haber un círculo naranja.")
+    print("  >>> Mira ABAJO AL CENTRO de la pantalla: debe haber un círculo naranja."
+          + (" (En la pantalla donde está el cursor.)" if ES_MAC else ""))
     countdown(4.0, "mostrando...")
     orb.set_state("done", hold_s=1.0)
     time.sleep(1.5)
@@ -242,6 +308,28 @@ def check_network(cfg, samples):
 
 
 def main() -> int:
+    if ES_MAC:
+        # El orbe es una ventana de AppKit: necesita el bucle de eventos en el
+        # hilo principal. El diagnóstico corre al lado, como el propio Dilo.
+        from dilo.mac.app import correr
+
+        class _Corrida:
+            def __init__(self) -> None:
+                self._salir = threading.Event()
+                self._shutdown_done = False
+
+            def run(self) -> None:
+                try:
+                    diagnosticar()
+                finally:
+                    self._shutdown_done = True
+
+        correr(_Corrida())
+        return 0
+    return diagnosticar()
+
+
+def diagnosticar() -> int:
     print("\n" + "=" * 62)
     print("  DILO — diagnóstico completo")
     print("=" * 62)

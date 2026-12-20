@@ -358,7 +358,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <p class="sub">Atajos, micrófono y comportamiento. Dilo aplica los cambios solo, sin reiniciarlo.</p>
   <h2 class="k" style="margin-top:0">Atajos</h2>
   <div class="card">
-    <div class="fila"><div class="et"><b>Tecla para dictar</b><span>Mantenla presionada mientras hablas. Ctrl derecho no lo usa ninguna app por sí solo.</span></div>
+    <div class="fila"><div class="et"><b>Tecla para dictar</b><span id="atajoAyuda">Mantenla presionada mientras hablas. Ctrl derecho no lo usa ninguna app por sí solo.</span></div>
       <div class="lista" id="aAtajo"></div></div>
     <div class="fila"><div class="et"><b>Manos libres</b><span>La misma tecla + Espacio. Cada frase se escribe al hacer una pausa.</span></div>
       <kbd id="aHF"></kbd></div>
@@ -369,7 +369,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </div>
   <h2 class="k">Micrófono</h2>
   <div class="card">
-    <div class="fila"><div class="et"><b>Entrada</b><span>Se prefiere WASAPI: es la que abre el aparato de verdad y enciende su luz.</span></div>
+    <div class="fila"><div class="et"><b>Entrada</b><span id="micAyuda">Se prefiere WASAPI: es la que abre el aparato de verdad y enciende su luz.</span></div>
       <div class="lista ancha" id="aMic"></div></div>
   </div>
   <h2 class="k">Comportamiento</h2>
@@ -556,18 +556,26 @@ async function cargarEstado(){
   const ic = $("irCuenta"); if(ic) ic.onclick = e => { e.preventDefault(); ir("cuenta"); };
   return s;
 }
-const BONITO = {rctrl:"Ctrl derecho", capslock:"Bloq Mayús", rshift:"Shift derecho", "ctrl+shift":"Ctrl + Shift", "ctrl+win":"Ctrl + Win", f13:"F13"};
-const bonitoAtajo = a => BONITO[a] || (a||"").split("+").map(p=>p.length===1?p.toUpperCase():p[0].toUpperCase()+p.slice(1)).join(" + ");
+const BONITO_WIN = {rctrl:"Ctrl derecho", capslock:"Bloq Mayús", rshift:"Shift derecho", "ctrl+shift":"Ctrl + Shift", "ctrl+win":"Ctrl + Win", f13:"F13"};
+// En Mac: los MacBook no tienen Ctrl derecho; Option derecha es la de por defecto.
+const BONITO_MAC = {ralt:"Option derecha", rcmd:"Command derecha", rshift:"Shift derecha", rctrl:"Control derecha", f13:"F13"};
+const TECLA_MAC = {alt:"Option", opt:"Option", cmd:"Command", win:"Command", ctrl:"Control"};
+const esMac = () => (estadoActual||{}).plataforma === "mac";
+const bonitos = () => esMac() ? BONITO_MAC : BONITO_WIN;
+const atajoDefecto = () => esMac() ? "ralt" : "rctrl";
+const enIcono = () => esMac() ? "en la barra de menú" : "en la bandeja";
+const micSistema = () => esMac() ? "El del sistema" : "El de Windows";
+const bonitoAtajo = a => bonitos()[a] || (a||"").split("+").map(p=>(esMac() && TECLA_MAC[p]) || (p.length===1?p.toUpperCase():p[0].toUpperCase()+p.slice(1))).join(" + ");
 
 // ================= INICIO =================
 async function cargarInicio(){
   const [ini] = await Promise.all([api().inicio(), cargarFallidosNav()]);
   const s = estadoActual;
-  $("inicioSub").textContent = `Mantén ${bonitoAtajo(s.atajo||"rctrl")} para dictar. Desde aquí ves cómo va todo y recuperas lo último que dijiste.`;
+  $("inicioSub").textContent = `Mantén ${bonitoAtajo(s.atajo||atajoDefecto())} para dictar. Desde aquí ves cómo va todo y recuperas lo último que dijiste.`;
   const u = ini.ultimo;
   const card = $("ultimoCard");
   if(!u){
-    card.className = "card vacio"; card.innerHTML = `<b>Todavía no has dictado nada</b><span>Mantén ${esc(bonitoAtajo(s.atajo||"rctrl"))}, habla y suelta. Lo que digas aparece aquí.</span>`;
+    card.className = "card vacio"; card.innerHTML = `<b>Todavía no has dictado nada</b><span>Mantén ${esc(bonitoAtajo(s.atajo||atajoDefecto()))}, habla y suelta. Lo que digas aparece aquí.</span>`;
   } else {
     card.className = "card";
     card.innerHTML = `<p class="k">Último dictado · ${esc(appNombre(u.app))} · ${esc(cuando(u.creado))}</p>
@@ -609,7 +617,7 @@ async function cargarSaldoInicio(){
     el.innerHTML = `<p class="k">Saldo de OpenRouter</p>
       <span class="cifra" style="display:inline${bajo?";color:var(--bad)":""}">${usd(s.disponible)}</span> <span class="mut peq num">de ${usd(s.cargado,0)} cargados</span>
       <div class="barra-p" role="img" aria-label="Queda el ${pct} %"><div style="width:${pct}%${bajo?";background:var(--bad)":""}"></div></div>
-      <p class="mut peq" style="margin:0 0 var(--s3)">${bajo ? "Recarga pronto: con poco saldo los dictados fallan." : `Te aviso en la bandeja si baja de ${usd(c.umbral,0)}.`}</p>
+      <p class="mut peq" style="margin:0 0 var(--s3)">${bajo ? "Recarga pronto: con poco saldo los dictados fallan." : `Te aviso ${enIcono()} si baja de ${usd(c.umbral,0)}.`}</p>
       <button class="btn sec" id="iCta">Ver mi cuenta</button>`;
   }
   $("iCta").onclick = () => ir("cuenta");
@@ -1001,19 +1009,23 @@ async function cargarAjustes(forzar=false){
   if(ajCargado && !forzar) return;
   const s = forzar ? await cargarEstado() : estadoActual;
   ajCargado = true; ajSucio = false; $("aGuardar").hidden = true;
-  const atajos = Object.entries(BONITO).map(([v,t])=>({v,t}));
-  if(!BONITO[s.atajo]) atajos.unshift({v:s.atajo, t:bonitoAtajo(s.atajo)});
+  const atajos = Object.entries(bonitos()).map(([v,t])=>({v,t}));
+  if(!bonitos()[s.atajo]) atajos.unshift({v:s.atajo, t:bonitoAtajo(s.atajo)});
+  if(esMac()){
+    $("atajoAyuda").textContent = "Mantenla presionada mientras hablas. Si la combinas con otra tecla, como ⌥2 para la @, no dicta.";
+    $("micAyuda").textContent = "«El del sistema» es la entrada elegida en Ajustes del Sistema → Sonido.";
+  }
   if(!aAtajo){
     aAtajo = crearLista($("aAtajo"), "Tecla para dictar", atajos, s.atajo, marcarAj);
     aSilencio = crearLista($("aSilencio"), "Pausa que cierra una frase",
       [{v:700,t:"0,7 s · corta pronto"},{v:900,t:"0,9 s · recomendado"},{v:1200,t:"1,2 s · más paciente"}], s.silencio_ms||900, marcarAj);
-    aMic = crearLista($("aMic"), "Micrófono", [{v:"",t:"El de Windows"}], "", marcarAj);
+    aMic = crearLista($("aMic"), "Micrófono", [{v:"",t:micSistema()}], "", marcarAj);
   } else { aAtajo.opciones(atajos); aAtajo.poner(s.atajo); aSilencio.poner(s.silencio_ms||900); }
   $("aHF").textContent = bonitoAtajo(s.atajo) + " + Espacio";
   $("aRepegar").textContent = s.repegar ? bonitoAtajo(s.repegar) : "desactivado";
   sw("swMusica", s.pausar_musica, marcarAj); sw("swOrbe", s.orbe, marcarAj); sw("swCmd", s.command_mode, marcarAj);
   const mics = await api().microfonos();
-  aMic.opciones([{v:"",t:"El de Windows"}, ...mics.map(m=>({v:m.nombre, t:`${m.nombre} · ${m.api}`}))]);
+  aMic.opciones([{v:"",t:micSistema()}, ...mics.map(m=>({v:m.nombre, t:`${m.nombre} · ${m.api}`}))]);
   aMic.poner((s.microfono||"").startsWith("(") ? "" : s.microfono);
 }
 $("aDescartar").onclick = () => cargarAjustes(true);
@@ -1061,7 +1073,7 @@ function pintarLlave(c){
     const r = await api().guardar_clave(v);
     if(r.error){ aviso(r.error,"mal"); return; }
     cambiandoLlave = false;
-    aviso("Llave conectada. Reinicia Dilo para que la use.","ok");
+    aviso(r.arrancado ? "Llave conectada. Dilo ya está listo para dictar." : "Llave conectada. Reinicia Dilo para que la use.","ok");
     cargarCuenta(); cargarEstado();
   });
   on("cConectar", conectar);
@@ -1083,7 +1095,7 @@ async function cargarCuenta(){
       <span class="cifra"${bajo?' style="color:var(--bad)"':""}>${usd(s.disponible)}</span>
       <div class="barra-p" role="img" aria-label="Queda el ${pct} %"><div style="width:${pct}%${bajo?";background:var(--bad)":""}"></div></div>
       <p class="mut peq num" style="margin:0 0 var(--s1)">${usd(s.cargado)} cargados · ${usd(s.usado)} usados</p>
-      <p class="mut peq" style="margin:0 0 var(--s3)">El saldo es de toda tu cuenta de OpenRouter: lo comparten otras apps que usen la misma cuenta. Te aviso en la bandeja si baja de ${usd(c.umbral,0)}.</p>
+      <p class="mut peq" style="margin:0 0 var(--s3)">El saldo es de toda tu cuenta de OpenRouter: lo comparten otras apps que usen la misma cuenta. Te aviso ${enIcono()} si baja de ${usd(c.umbral,0)}.</p>
       <div class="acciones"><button class="btn" id="cRecargar">Recargar saldo</button></div>`;
     $("cRecargar").onclick = () => api().abrir_web("recargar");
   }

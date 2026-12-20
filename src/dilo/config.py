@@ -29,11 +29,16 @@ def carpeta_datos() -> Path:
     """Donde viven config.toml, diccionario.toml, dilo.db y el registro.
 
     En desarrollo es la raíz del repo, que es lo que ha sido siempre y lo que
-    esperan los .bat. Empaquetado es la carpeta Dilo dentro de APPDATA, porque
-    Archivos de programa es de solo lectura para quien ejecuta el programa.
+    esperan los .bat (y Dilo.app en Mac, que carga el código del repo).
+    Empaquetado es la carpeta Dilo dentro de APPDATA, porque Archivos de
+    programa es de solo lectura para quien ejecuta el programa; en macOS, la
+    equivalente es Application Support.
     """
     if empaquetado():
-        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+        if sys.platform == "darwin":
+            base = Path.home() / "Library" / "Application Support"
+        else:
+            base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
         carpeta = base / "Dilo"
         carpeta.mkdir(parents=True, exist_ok=True)
         return carpeta
@@ -97,9 +102,14 @@ class AudioConfig:
     idle_close_s: float = 8.0
 
 
+# El atajo por defecto. En Windows, Ctrl derecho: ninguna app lo usa solo. Los
+# MacBook no tienen Ctrl derecho; la Option derecha cumple el mismo papel.
+PTT_POR_DEFECTO = "ralt" if sys.platform == "darwin" else "rctrl"
+
+
 @dataclass
 class HotkeyConfig:
-    ptt: str = "rctrl"
+    ptt: str = PTT_POR_DEFECTO
     handsfree_key: str = "space"
     min_hold_ms: int = 120
     backend: str = "auto"
@@ -224,10 +234,17 @@ def load_config(path: Path | None = None) -> Config:
     cfg = Config()
 
     path = path or project_root() / "config.toml"
+    de_plantilla = False
     if not path.exists():
         path = project_root() / "config.example.toml"
+        de_plantilla = True
     if path.exists():
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        if de_plantilla and sys.platform == "darwin":
+            # La plantilla trae el atajo de Windows (Ctrl derecho), que en un
+            # MacBook no existe. Mientras no haya config.toml propio, manda el
+            # de Mac; al guardar desde la ventana, se escribe el elegido.
+            raw.get("hotkeys", {}).pop("ptt", None)
         _fill(cfg.openrouter, raw.get("openrouter", {}))
         _fill(cfg.audio, raw.get("audio", {}))
         _fill(cfg.hotkeys, raw.get("hotkeys", {}))

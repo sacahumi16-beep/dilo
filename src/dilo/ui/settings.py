@@ -2,8 +2,9 @@
 
 **Corre en su propio proceso, no dentro de Dilo.** Dos razones:
 
-  * En Windows, el bucle de la webview tiene que vivir en el hilo principal, y
-    ese sitio ya lo ocupa el bucle de eventos del dictado.
+  * El bucle de la webview tiene que vivir en el hilo principal, y ese sitio
+    ya lo ocupa el dictado (en Windows su bucle de eventos; en macOS, AppKit
+    con la barra de menú y el orbe).
   * Si la interfaz revienta, el dictado sigue funcionando. Al revés también:
     puedes cerrar la ventana sin tocar Dilo.
 
@@ -27,8 +28,9 @@ import tomllib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .. import cuenta
-from ..config import carpeta_programa, empaquetado, load_config, project_root
+from .. import cuenta, plataforma
+from ..config import (PTT_POR_DEFECTO, carpeta_programa, empaquetado,
+                      load_config, project_root)
 from ..learn import dictionary
 from ..store import fallidos as fallidos_mod
 from ..store.db import ruta_db
@@ -77,12 +79,16 @@ class Api:
                 "clave_pista": cuenta.pista(cfg.openrouter.api_key),
                 "repegar": cfg.hotkeys.repegar,
                 "silencio_ms": cfg.vad.silence_ms,
-                "microfono": cfg.audio.device or "(el de Windows)",
+                "microfono": cfg.audio.device or (
+                    "(el del sistema)" if plataforma.ES_MAC else "(el de Windows)"),
                 "orbe": cfg.ui.orb,
                 "bandeja": cfg.ui.tray,
                 "pausar_musica": cfg.media.pause_playback,
                 "command_mode": cfg.format.command_mode,
                 "carpeta": str(project_root()),
+                # La interfaz cambia algunos textos según el sistema: nombres
+                # de teclas, «bandeja» o «barra de menú».
+                "plataforma": plataforma.nombre(),
             }
         except Exception as exc:
             return {"error": f"{type(exc).__name__}: {exc}"}
@@ -91,6 +97,10 @@ class Api:
     def _dilo_corriendo() -> tuple[bool, int]:
         """¿Hay un Dilo vivo? Se pregunta por el mutex, no por la lista de
         procesos: es la misma señal que usa el propio programa."""
+        if plataforma.ES_MAC:
+            from ..mac.sistema import instancia_viva
+            pid = instancia_viva("dilo")
+            return pid != 0, max(pid, 0)
         import ctypes
         from ctypes import wintypes
 
@@ -140,6 +150,12 @@ class Api:
             destino = project_root() / "config.toml"
             if not destino.exists():
                 shutil.copy(project_root() / "config.example.toml", destino)
+                if plataforma.ES_MAC:
+                    # La plantilla trae el atajo de Windows (Ctrl derecho), que
+                    # un MacBook no tiene: el config.toml nuevo nace con el de Mac.
+                    destino.write_text(_sustituir_clave(
+                        destino.read_text(encoding="utf-8"), "ptt",
+                        PTT_POR_DEFECTO), encoding="utf-8")
 
             texto = destino.read_text(encoding="utf-8")
             for clave, valor in cambios.items():
@@ -162,7 +178,13 @@ class Api:
             if "error" in r:
                 return r
             self._escribir_env(clave)
-            return {"ok": True, "reinicio": True, "pista": cuenta.pista(clave)}
+            arrancado = False
+            if plataforma.ES_MAC:
+                # Primer arranque: sin llave el dictado no llegó a arrancar.
+                # Con ella ya guardada, se arranca aquí mismo.
+                arrancado = arrancar_dilo_si_falta(exigir_llave=False)
+            return {"ok": True, "reinicio": not arrancado, "arrancado": arrancado,
+                    "pista": cuenta.pista(clave)}
         except Exception as exc:
             return {"error": str(exc)}
 
@@ -335,9 +357,14 @@ class Api:
             return []
 
     def copiar(self, texto: str) -> dict:
-        """Al portapapeles de Windows. Desde Python y no desde JavaScript: la
+        """Al portapapeles del sistema. Desde Python y no desde JavaScript: la
         API del navegador pide permisos y en WebView2 falla sin avisar."""
         try:
+            if plataforma.ES_MAC:
+                from ..mac.sistema import copiar_texto
+                if copiar_texto(str(texto or "")):
+                    return {"ok": True}
+                return {"error": "macOS no dejó usar el portapapeles. Prueba otra vez."}
             from .. import winapi
             if winapi.set_clipboard_text(str(texto or "")):
                 return {"ok": True}
@@ -652,6 +679,10 @@ class Api:
     def abrir_carpeta(self) -> dict:
         import os
         try:
+            if plataforma.ES_MAC:
+                from ..mac.sistema import abrir
+                abrir(project_root())
+                return {"ok": True}
             os.startfile(str(project_root()))
             return {"ok": True}
         except Exception as exc:
@@ -660,6 +691,10 @@ class Api:
     def abrir_registro(self) -> dict:
         import os
         try:
+            if plataforma.ES_MAC:
+                from ..mac.sistema import abrir
+                abrir(project_root() / "dilo.log")
+                return {"ok": True}
             os.startfile(str(project_root() / "dilo.log"))
             return {"ok": True}
         except Exception as exc:
@@ -703,6 +738,8 @@ def _traer_ventana_abierta() -> bool:
     Un mutex por sesión dice si hay una; el título la encuentra. Sin esto, cada
     doble clic en el acceso directo abría una ventana nueva.
     """
+    if plataforma.ES_MAC:
+        return _traer_ventana_abierta_mac()
     import ctypes
     from .. import winapi as w
 
@@ -718,7 +755,26 @@ def _traer_ventana_abierta() -> bool:
     return True
 
 
-def arrancar_dilo_si_falta() -> bool:
+def _traer_ventana_abierta_mac() -> bool:
+    """Lo mismo en macOS: un candado dice si ya hay una ventana, y su PID
+    dice qué proceso traer al frente."""
+    from ..mac import sistema
+
+    if sistema.reclamar_instancia("ajustes"):
+        return False
+    pid = sistema.instancia_viva("ajustes")
+    if pid > 0:
+        try:
+            import AppKit
+            otra = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+            if otra is not None:
+                otra.activateWithOptions_(AppKit.NSApplicationActivateAllWindows)
+        except Exception:
+            pass
+    return True
+
+
+def arrancar_dilo_si_falta(exigir_llave: bool = True) -> bool:
     """Arranca el dictado en segundo plano si no está corriendo.
 
     El acceso directo del escritorio abre esta ventana, pero lo que de verdad
@@ -730,6 +786,16 @@ def arrancar_dilo_si_falta() -> bool:
 
     if Api._dilo_corriendo()[0]:
         return False
+    if plataforma.ES_MAC:
+        # Sin llave, el dictado solo volvería a abrir esta misma ventana.
+        if exigir_llave and not load_config().openrouter.api_key:
+            return False
+        from ..mac.sistema import lanzar_nucleo
+        try:
+            lanzar_nucleo()
+        except Exception:
+            return False
+        return True
     if empaquetado():
         cmd = [sys.executable]
     else:
@@ -773,6 +839,10 @@ def main() -> int:
         background_color="#171613",
     )
     api._ventana = ventana
+    if plataforma.ES_MAC:
+        # En macOS pywebview usa WebKit, el motor de Safari: no hay que elegir.
+        webview.start()
+        return 0
     # gui='edgechromium' fuerza WebView2, que ya viene en Windows 11. Sin
     # fijarlo, pywebview podría caer al motor viejo de Internet Explorer.
     webview.start(gui="edgechromium")

@@ -1,20 +1,38 @@
 [project]
 name = "dilo"
 version = "1.0.0"
-description = "Dictado por voz para Windows con ASR y pulido LLM vía OpenRouter"
+description = "Dictado por voz para Windows y macOS con ASR y pulido LLM vía OpenRouter"
 requires-python = ">=3.12"
 dependencies = [
     "sounddevice>=0.5",
     "numpy>=2.1",
     "httpx[http2]>=0.28",
     "soundfile>=0.13",
+    # El centro de control. En Windows dibuja con WebView2 y en macOS con WebKit.
+    "pywebview>=5.0",
+
+    # --- Windows ---
     # Pausar Spotify/YouTube/VLC mientras dictas. Son los proyectos WinRT
     # oficiales de Microsoft; `winsdk` (el paquete viejo) no compila en 3.14.
-    "winrt-runtime>=3.2",
-    "winrt-Windows.Media.Control>=3.2",
-    "winrt-Windows.Foundation>=3.2",
-    "winrt-Windows.Foundation.Collections>=3.2",
-    "winrt-Windows.Storage.Streams>=3.2",
+    "winrt-runtime>=3.2; sys_platform == 'win32'",
+    "winrt-Windows.Media.Control>=3.2; sys_platform == 'win32'",
+    "winrt-Windows.Foundation>=3.2; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections>=3.2; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams>=3.2; sys_platform == 'win32'",
+
+    # --- macOS ---
+    # PyObjC es el puente con el sistema. Cada paquete es un framework de Apple:
+    # AppKit (barra de menú, orbe, portapapeles, app activa), CoreGraphics
+    # (atajo por eventos y teclas sintéticas), Accesibilidad (permiso y título
+    # de la ventana), AVFoundation (permiso del micrófono), avisos y arranque
+    # con la sesión.
+    "pyobjc-core>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-ApplicationServices>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-AVFoundation>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-UserNotifications>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-ServiceManagement>=11; sys_platform == 'darwin'",
 ]
 
 [project.scripts]

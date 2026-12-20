@@ -30,6 +30,7 @@ upload_mode = "multipart"
 # los nombres. Se prefiere WASAPI sobre MME automáticamente: MME entrega audio
 # pero no abre el dispositivo de verdad (el LED del micrófono no cambia y
 # Windows no muestra el indicador de "micrófono en uso").
+# En Mac, vacío = la entrada elegida en Ajustes del Sistema → Sonido.
 device = ""
 # "on_demand": el micrófono se abre al presionar la tecla y se cierra unos
 #   segundos después. Es lo que esperas ver: LED e indicador de Windows.
@@ -61,6 +62,13 @@ codec = "flac"
 #
 # NO uses "ctrl+alt": en teclado español AltGr genera Ctrl+Alt, así que el
 # dictado se dispararía cada vez que escribas @ o #. El programa lo rechaza.
+#
+# En Mac: los MacBook no tienen Ctrl derecho. Mientras no tengas config.toml
+# propio, Dilo usa "ralt" (Option derecha) en lugar del valor de aquí; al
+# guardar desde la ventana se escribe el que elijas. Nombres en Mac:
+# ctrl/lctrl/rctrl, alt/lalt/ralt (u opt/ropt), shift/lshift/rshift,
+# cmd/lcmd/rcmd, fn, f1..f20. Si combinas el atajo con otra tecla (⌥2 para
+# la @), no dicta.
 ptt = "rctrl"
 # El mismo atajo + esta tecla hace toggle de manos libres.
 handsfree_key = "space"
@@ -73,6 +81,8 @@ min_hold_ms = 120
 #                después que el nuestro y se traga el acorde.
 #   "polling" -> solo GetAsyncKeyState. A prueba de otros hooks, pero no puede
 #                suprimir: Ctrl+Win+Space escribirá un espacio en la app.
+# En Mac no aplica: hay un solo mecanismo (event tap) y backend y poll_ms se
+# ignoran.
 backend = "auto"
 poll_ms = 12
 # Pega otra vez el último dictado donde tengas el cursor. Sirve cuando el
@@ -87,7 +97,8 @@ repegar = "alt+shift+v"
 method = "clipboard"
 restore_clipboard_ms = 300
 trailing_space = true
-# Procesos que usan Ctrl+Shift+V en vez de Ctrl+V.
+# Procesos que usan Ctrl+Shift+V en vez de Ctrl+V. En Mac todas las
+# terminales pegan con ⌘V, así que esta lista no aplica.
 shift_paste_processes = [
     "WindowsTerminal.exe",
     "wt.exe",
@@ -170,6 +181,8 @@ max_terminos_prompt = 40
 # Pausa Spotify, YouTube, VLC y demás mientras dictas, y los reanuda al
 # terminar. Solo reanuda lo que él mismo pausó: si ya lo tenías en pausa, se
 # queda en pausa. El audio sin sesión de medios (juegos) no es controlable.
+# En Mac solo se pausan Spotify y Música: macOS no deja pausar lo que suena en
+# el navegador (YouTube) desde otra app.
 pause_playback = true
 
 [ui]
