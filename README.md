@@ -1,7 +1,8 @@
 # Dilo
 
-Dictado por voz para Windows. Mantienes el `Ctrl` derecho, hablas, sueltas, y
-el texto aparece en la app donde tengas el cursor. Corre en la nube vía
+Dictado por voz para Windows y macOS. Mantienes el `Ctrl` derecho (en Mac, la
+`Option` derecha), hablas, sueltas, y el texto aparece en la app donde tengas
+el cursor. Corre en la nube vía
 OpenRouter, así que no necesitas GPU ni instalar modelos.
 
 **Lo que cuesta de verdad**, medido sobre 319 dictados reales en cinco días:
@@ -20,8 +21,8 @@ puntuación y adapta el tono a la app donde escribes. **Nunca traduce**, ni
 siquiera con spanglish. Si falla o tarda de más, se inyecta el transcript
 crudo: lo dictado no se pierde nunca.
 
-La música se pausa sola mientras dictas (Spotify, YouTube, VLC…) y se reanuda
-al terminar — pero solo lo que Dilo pausó: si ya lo tenías en pausa, se queda
+La música se pausa sola mientras dictas (Spotify, YouTube, VLC…; en Mac,
+Spotify y Música) y se reanuda al terminar — pero solo lo que Dilo pausó: si ya lo tenías en pausa, se queda
 en pausa. Se apaga con `media.pause_playback = false`.
 
 ### Qué hace además
@@ -251,3 +252,78 @@ usuarios de verdad.
   elevado también.
 - **Terminales** usan `Ctrl+Shift+V`; la lista está en
   `output.shift_paste_processes`.
+
+---
+
+## En Mac
+
+El mismo Dilo, con su capa propia para el teclado, el pegado, el orbe y la
+barra de menú (`src/dilo/mac/`). Probado en un MacBook con Apple Silicon y
+macOS 26.
+
+### Instalación
+
+Con [uv](https://docs.astral.sh/uv/), que también instala Python 3.14:
+
+```bash
+uv venv --python 3.14
+```
+
+```bash
+uv pip install -e .
+```
+
+```bash
+empaquetar/mac/construir.sh
+```
+
+El último crea **`Dilo.app`** en `~/Applications`. Es solo un lanzador: el
+código sigue en esta carpeta y se usa desde aquí, así que cambiarlo no exige
+reconstruir nada, basta con reiniciar Dilo.
+
+### Primer arranque
+
+Ábrelo con `⌘Espacio` → «Dilo». La primera vez:
+
+1. macOS pide acceso a la carpeta **Escritorio** si el repo vive ahí.
+2. Se abre la ventana para pegar la **llave de OpenRouter**. Al conectarla,
+   el dictado arranca solo.
+3. macOS pide **Accesibilidad** (para la tecla de dictar y para pegar) y el
+   **micrófono**. Accesibilidad empieza a funcionar sin reiniciar.
+4. La primera vez que pause Spotify o Música, macOS pregunta si Dilo puede
+   controlarlos.
+
+En la barra de menú está el icono de Dilo, con «Abrir Dilo al iniciar sesión».
+
+| Atajo | Qué hace |
+|---|---|
+| Mantener **`Option` derecha** | Graba mientras la sostienes; al soltar transcribe y pega |
+| `Option` derecha + `Espacio` | Manos libres: enciende/apaga la grabación |
+| `Esc` mientras graba | Cancela sin transcribir |
+| `⌥⇧V` | Pega otra vez el último dictado |
+
+Si combinas la `Option` derecha con otra tecla (`⌥2` para la `@`), no dicta. La
+izquierda queda libre para tus atajos de siempre.
+
+### Notas de Mac
+
+- **Teclado**: un solo *event tap* para el atajo y para `⌥⇧V`. Lo que no es
+  del atajo pasa intacto. Si macOS lo apaga (pasa al escribir en campos de
+  contraseña), se vuelve a encender solo.
+- **Pegado**: portapapeles + `⌘V`, y después se restaura lo que tenías. Lo que
+  Dilo pone en el portapapeles va marcado como transitorio, así que los gestores
+  de portapapeles no lo guardan en su historial. Si lo que había era una
+  contraseña, no se copia: se deja el portapapeles vacío.
+- **Micrófono**: se pide a 16 kHz directamente y Core Audio hace la
+  conversión.
+- **Orbe**: sale en la pantalla donde está el cursor, también sobre apps a
+  pantalla completa, y nunca roba el foco.
+- **Música**: solo Spotify y Música. macOS no deja que otra app pause lo que
+  suena en el navegador (YouTube).
+- **Mover la carpeta de Dilo**: corre otra vez `empaquetar/mac/construir.sh`.
+  Solo anota la ruta nueva y no toca la app, así que los permisos se conservan.
+- **Reconstruir la app** (cambiar `empaquetar/mac/dilo.c`, su `Info.plist` o el
+  icono) cambia su firma y macOS vuelve a pedir los permisos.
+- **Desde la terminal** también corre (`.venv/bin/python -m dilo`), pero
+  entonces los permisos que cuentan son los de la terminal.
+- **Diagnóstico**: `.venv/bin/python tools/doctor.py`, desde Terminal.

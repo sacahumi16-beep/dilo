@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-> Última sesión: 2026-12-04 (centro de control). Antes: 2026-08-17. **Proyecto completo.** 14/14 pruebas en orden.
+> Última sesión: 2026-12-20 (versión para Mac, rama `mac`). Antes: 2026-12-04 (centro de control). **Proyecto completo en Windows; en Mac, construido y pendiente de la prueba en vivo.** Ver [macOS](#macos).
 
 ## Qué hace
 
@@ -64,8 +64,76 @@ Para no volver a discutirlas.
 
 1. **Nunca perder texto dictado.** Si algo falla, se inyecta el crudo.
 2. **Nunca traducir.** El usuario mezcla español e inglés en la misma frase.
-3. **Nada bloquea** el bucle de eventos ni el callback del hook (~300 ms antes de que Windows lo desinstale).
+3. **Nada bloquea** el bucle de eventos ni el callback del hook (~300 ms antes de que Windows lo desinstale; en Mac, macOS apaga el event tap si su callback tarda, y Dilo lo reactiva).
 4. `lead_ms + tail_ms < silence_ms`, o los segmentos se solapan y se duplican palabras. Se valida al construir.
+
+---
+
+## macOS
+
+Port del 2026-12-20, para un MacBook Pro M5 con macOS 26 (Tahoe). Un solo
+código: la máquina de estados, el ASR, el pulido, el diccionario y la ventana
+son los mismos. Lo que cambia vive en `src/dilo/mac/` y se elige una vez, en
+`__main__.py`, con `plataforma.ES_MAC`. En Windows no cambia nada.
+
+```
+Option-der (mantener)  → dictar
+Option-der + Espacio   → manos libres
+Esc mientras graba     → cancelar
+⌥⇧V                    → pegar otra vez el último dictado
+```
+
+| Pieza | Windows | Mac |
+|---|---|---|
+| Atajo | hook + polling (`hotkeys.py`) | un event tap compartido (`mac/teclado.py`) |
+| Pegar | portapapeles + Ctrl+V (`output/inject.py`) | portapapeles transitorio + ⌘V (`mac/inyectar.py`) |
+| Orbe | ventana Win32 (`output/overlay.py`) | NSPanel + CALayer, mismo dibujo (`mac/orbe.py`, `output/orbe_dibujo.py`) |
+| Icono | bandeja (`output/tray.py`) | barra de menú + Centro de notificaciones (`mac/barra.py`) |
+| Música | SMTC (`media.py`) | AppleScript a Spotify y Música (`mac/medios.py`) |
+| Pitidos | winsound | NSSound, mismos tonos (`mac/sonidos.py`) |
+| App activa | Win32 | NSWorkspace + título por AX (`mac/sistema.py`) |
+| Una instancia | mutex | `flock` en `~/Library/Application Support/Dilo` |
+| Arranque | `Dilo.lnk` / .exe | `~/Applications/Dilo.app` (`empaquetar/mac/`) |
+
+### Decisiones de Mac y por qué
+
+| Decisión | Motivo |
+|---|---|
+| Atajo **Option derecha** (`ralt`) | Los MacBook no tienen Ctrl derecho. Si se combina con otra tecla (⌥2 para la @) se emite `PTT_CANCEL` y no dicta. La izquierda queda libre |
+| Un **solo event tap** para todo | El atajo y ⌥⇧V lo comparten: cada tecla pasa una vez por Python. Lo que publica Dilo lleva una marca (`MARCA_DILO`) y el tap lo deja pasar sin mirarlo |
+| El estado de los modificadores sale **de los flags del evento** | `CGEventSourceKeyState` y similares pueden quedarse esperando un permiso. Además, cada evento corrige un «soltar» perdido |
+| AppKit en el **hilo principal**, el dictado al lado | La barra de menú y el orbe lo exigen. En Windows era al revés (`mac/app.py`) |
+| Portapapeles **transitorio** | Lo que pone Dilo lleva `org.nspasteboard.TransientType`: los gestores de portapapeles no lo guardan. Se restaura solo si nadie lo tocó entre medias |
+| Micrófono a **16 kHz directos** | Core Audio convierte; si un aparato no acepta 16 kHz, se reintenta a su frecuencia nativa |
+| **Dilo.app es un lanzador** en C que embebe Python | macOS da los permisos a la app y la reconoce por su firma. El código vive en el repo: cambiarlo no cambia la firma. La ruta del repo se lee de `~/Library/Application Support/Dilo/python`, así que moverlo tampoco |
+| Firma **ad hoc, sin hardened runtime** | Sin cuenta de desarrollador. Con hardened runtime, macOS no dejaría cargar libpython ni los módulos de Python |
+| Enlazada a la libpython de la **versión menor** (`cpython-3.14-…`) | uv la mantiene al actualizar 3.14.x; la versión exacta rompería la app en la siguiente actualización |
+| Música: **solo Spotify y Música** | macOS no deja pausar lo que suena en el navegador desde otra app. Solo se reanuda lo que Dilo pausó |
+| Sin llave, Dilo.app **abre la ventana** | No hay consola donde pedirla. Al conectarla, la ventana arranca el dictado |
+
+### Estado
+
+Verificado en el Mac: las pruebas sin micrófono ni teclas (`test_teclado_mac`
+con 30 casos del atajo, `test_ui` con la ventana en WebKit, `test_centro_control`,
+`test_vad` y las de texto), la barra de menú, el orbe en Retina y el bucle de
+AppKit, y Dilo.app arrancando el Python del repo.
+
+**Falta la prueba en vivo**, que hace el usuario: dar los permisos, pegar la
+llave, dictar en varias apps y leer `dilo.log`. Las pruebas que necesitan la
+llave (`test_asr_fallback`, `test_formatter`, `test_dictionary`,
+`test_commands`) tampoco se han corrido aquí.
+
+### Trampas de Mac
+
+- **Desde la shell del agente no se abre el micrófono ni se escuchan o publican
+  teclas**: el permiso se le pediría a la terminal o a Claude, no a Dilo.
+  `CGEventSourceKeyState` y `sd.check_input_settings` se quedaron colgados
+  esperando un permiso. La prueba en vivo va por Dilo.app.
+- **Reconstruir Dilo.app cambia su firma**: macOS la ve como app nueva y los
+  permisos viejos dejan de valer (en Accesibilidad hay que quitarla con «−»).
+  `construir.sh` no reconstruye si no cambió el lanzador.
+- **`config.example.toml` trae `ptt = "rctrl"`**, que un MacBook no tiene. Sin
+  `config.toml` propio, en Mac manda `ralt`; la ventana lo escribe al guardar.
 
 ---
 

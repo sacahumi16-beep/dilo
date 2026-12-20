@@ -117,6 +117,26 @@ Si el HUD toma el foco, se pierde el cursor de destino y el pegado va al lugar e
 
 ---
 
+### 3.4 Los mismos tres puntos en macOS
+
+Implementados en `src/dilo/mac/` (port del 2026-12-20; estado en
+`docs/03-estado.md`, sección macOS):
+
+- **Atajo**: un `CGEventTap` activo en su propio hilo, con su CFRunLoop. Ve
+  `flagsChanged` para los modificadores (bits de lado para distinguir la
+  `Option` derecha de la izquierda), se traga el Espacio del manos libres y el
+  Esc que cancela, y deja pasar todo lo demás. Requiere Accesibilidad.
+- **Inyección**: portapapeles marcado como transitorio + `⌘V` publicado con
+  `CGEventPost`, y restauración del portapapeles si nadie lo tocó.
+- **Overlay**: un `NSPanel` no activable, que ignora el ratón y se une a todos
+  los espacios (incluidas las apps a pantalla completa). Lo dibuja el mismo
+  `output/orbe_dibujo.py` que en Windows, al doble de resolución en Retina.
+
+`__main__.py` elige una vez entre la capa de Windows y la de Mac con
+`plataforma.ES_MAC`. Las dos exponen las mismas clases (`HotkeyListener`,
+`AtajoGlobal`, `TextInjector`, `Overlay`, `Tray`, `MediaController`) con la
+misma interfaz, y los eventos del atajo están en `eventos.py`.
+
 ## 4. Latencia: dónde se gana
 
 El techo es la red. Lo que sí controlamos:
@@ -260,7 +280,11 @@ voice-to-text-model/
 │  │  ├─ inject.py          # clipboard+Ctrl+V, fallback SendInput
 │  │  └─ overlay.py         # HUD sin foco
 │  ├─ store/db.py           # SQLite + migraciones
-│  └─ telemetry/cost.py     # acumulado de usage.cost
+│  ├─ telemetry/cost.py     # acumulado de usage.cost
+│  ├─ plataforma.py         # ES_MAC / ES_WINDOWS
+│  ├─ eventos.py            # eventos del atajo, comunes a los dos sistemas
+│  └─ mac/                  # capa de macOS: teclado, inyectar, orbe, barra,
+│                           #   medios, sonidos, sistema, app (bucle AppKit)
 ├─ tests/
 │  ├─ golden/               # clips + referencias + harness de eval
 │  └─ unit/

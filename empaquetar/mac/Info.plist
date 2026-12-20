@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Info.plist de Dilo.app. Va dentro de la firma: cambiar cualquier cosa aquí
+  hace que macOS vea una app nueva y pida otra vez los permisos. La versión no
+  sigue a la de pyproject.toml a propósito: esta app solo lanza el código del
+  repo, que es lo que cambia.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>CFBundleDisplayName</key>
+	<string>Dilo</string>
+	<key>CFBundleExecutable</key>
+	<string>Dilo</string>
+	<key>CFBundleIconFile</key>
+	<string>Dilo</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.dilo.dictado</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Dilo</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<!-- Sin icono en el Dock: Dilo vive en la barra de menú. La ventana sí
+	     sale en el Dock mientras está abierta. -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dilo escucha el micrófono solo mientras mantienes la tecla de dictar, para convertir tu voz en texto.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Dilo pausa Spotify o Música mientras dictas y los reanuda al terminar.</string>
+</dict>
+</plist>
