@@ -78,6 +78,16 @@ class Overlay:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
 
+    def activar(self, si: bool) -> None:
+        """Encenderlo o apagarlo con Dilo en marcha (desde la ventana).
+
+        Apagado, el hilo sigue vivo pero no dibuja: así no hay que destruir y
+        volver a crear la ventana. Si nunca se encendió, se crea aquí.
+        """
+        self.enabled = si
+        if si and self._thread is None:
+            self.start()
+
     def set_state(self, state: str, hold_s: float = 0.0) -> None:
         """`hold_s` > 0 vuelve solo a oculto tras ese tiempo (para done/error)."""
         self._state = state
@@ -119,7 +129,8 @@ class Overlay:
                     self._state = "idle"
                     self._hide_at = 0.0
 
-                if self._visible:
+                # `enabled` en False: lo apagaron desde la ventana.
+                if self._visible and self.enabled:
                     phase += self._interval
                     # En cada cuadro: si mueves el mouse a otra pantalla a
                     # mitad del dictado, el orbe se va contigo. Consultar la

@@ -221,6 +221,20 @@ class Config:
     ui: UIConfig = field(default_factory=UIConfig)
 
 
+def diferencias(viejo: Config, nuevo: Config) -> list[tuple[str, str]]:
+    """Las claves (sección, nombre) que tienen otro valor en `nuevo`.
+
+    La usa el vigilante de config.toml para saber qué cambió en disco.
+    """
+    cambios = []
+    for seccion in viejo.__dataclass_fields__:
+        a, b = getattr(viejo, seccion), getattr(nuevo, seccion)
+        for campo in a.__dataclass_fields__:
+            if getattr(a, campo) != getattr(b, campo):
+                cambios.append((seccion, campo))
+    return cambios
+
+
 def _fill(target, data: dict) -> None:
     """Copia solo las claves conocidas; ignora las de más sin romper."""
     known = {f for f in target.__dataclass_fields__}

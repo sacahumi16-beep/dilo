@@ -59,6 +59,7 @@ Para no volver a discutirlas.
 | La ventana es el **centro de control** | Inicio, Historial, Fallidos, Diccionario, Estadísticas, Ajustes y Mi cuenta. Sigue en su propio proceso y sin abrir puertos. Reglas en `docs/04-reglas-diseno.md` |
 | Pegar de nuevo con **Alt+Shift+V** | `RegisterHotKey` en su propio hilo, aparte del hook del dictado. Espera a que sueltes Alt y Shift antes de pegar: si no, la app recibiría Ctrl+Alt+Shift+V |
 | Aviso de **saldo bajo** en la bandeja | Quedarse sin saldo causó 12 fallos del 2/12 y solo se notaba al fallar. Se revisa cada 30 min y avisa por debajo de US$3 |
+| Los ajustes de la ventana se aplican **sin reiniciar** | La ventana decía «Dilo los aplica solo» y no era verdad: `config.toml` se leía una sola vez, al arrancar. Ahora el vigilante del diccionario también mira `config.toml` cada 2 s (`_vigilar_archivos`, `_aplicar_ajustes`). Pausa, modo comando, orbe y música cambian en el acto; la tecla y el micrófono, solo sin dictado en curso y desde el bucle de eventos, para no cruzarse con una grabación. Si algo no sirve, sigue lo anterior y avisa en la bandeja. El resto de `config.toml` se aplica al reiniciar y queda en el registro |
 
 ### Invariantes que no se pueden romper
 
@@ -173,6 +174,10 @@ latido · vivo · 242 sondeos (97% de lo esperado) · 0 acordes · 0 dictados
   pausas y limpia modificadores atascados.
 - **No lanzar pruebas contra el Bloc de notas del usuario**: puede tener
   documentos sin guardar.
+- **Un método ligado es un objeto nuevo en cada acceso**: `obj._handle is
+  obj._handle` da falso. El tap de Mac quitaba oyentes por identidad y nunca
+  quitaba ninguno; al cambiar de tecla, el detector viejo habría seguido
+  tragándose teclas. Se compara por igualdad (`mac/teclado.py`, `desuscribir`).
 - **Un diccionario que contamina el texto es peor que no tener diccionario.**
   Por eso el minado de correcciones descarta muletillas, tildes, mayúsculas y
   reescrituras de ideas: solo aprende lo que parece un término mal oído.

@@ -231,6 +231,12 @@ class HotkeyListener:
             if t is not None:
                 t.join(timeout=2.0)
 
+    def silenciar(self) -> None:
+        """Deja de avisar de nada, desde ya. Al cambiar de tecla, Dilo calla
+        el detector viejo antes de pararlo, porque pararlo espera a sus hilos.
+        No toca el callback: solo cambia a quién se avisa."""
+        self._emit = lambda ev: None
+
     # --- backend: hook ------------------------------------------------------
 
     def _run_hook(self) -> None:

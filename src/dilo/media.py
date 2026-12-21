@@ -87,6 +87,16 @@ class MediaController:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
 
+    def activar(self, si: bool) -> None:
+        """Encender o apagar la pausa con Dilo en marcha (desde la ventana).
+
+        Apagarla solo impide pausar lo siguiente: lo que Dilo ya pausó se
+        sigue reanudando al terminar el dictado (ver `resume`).
+        """
+        self.enabled = si and _AVAILABLE
+        if self.enabled and self._loop is None:
+            self.start()
+
     def _submit(self, coro):
         if self._loop is None:
             return None
@@ -109,8 +119,13 @@ class MediaController:
         self._submit(self._pause())
 
     def resume(self) -> None:
-        """Reanuda únicamente lo que este programa pausó."""
-        if not self.enabled:
+        """Reanuda únicamente lo que este programa pausó.
+
+        No mira `enabled`: si la pausa se apagó desde la ventana a mitad de un
+        dictado, lo que ya estaba pausado se reanuda igual. Sin el bucle en
+        marcha no hay nada que reanudar.
+        """
+        if self._loop is None:
             return
         self._submit(self._resume())
 

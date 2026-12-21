@@ -3,6 +3,9 @@ __pycache__/
 *.pyc
 .env
 config.toml
+# Lo que la ventana escribe aparte antes de cambiarlo por el bueno (.env,
+# config.toml). Si un corte lo deja a medias, que no se suba: puede llevar la llave.
+*.tmp
 *.db
 *.sqlite3
 *.log

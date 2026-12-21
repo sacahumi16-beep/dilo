@@ -82,12 +82,24 @@ class MediaController:
             self._hilo.join(timeout=5.0)
             self._hilo = None
 
+    def activar(self, si: bool) -> None:
+        """Encender o apagar la pausa con Dilo en marcha (desde la ventana).
+
+        Apagarla solo impide pausar lo siguiente: lo que Dilo ya pausó se
+        sigue reanudando al terminar el dictado (ver `resume`).
+        """
+        self.enabled = si
+        if si and self._hilo is None:
+            self.start()
+
     def pause(self) -> None:
         if self.enabled and self._hilo is not None:
             self._cola.put("pausar")
 
     def resume(self) -> None:
-        if self.enabled and self._hilo is not None:
+        # Sin mirar `enabled`: si la pausa se apagó a mitad de un dictado, lo
+        # que ya estaba pausado se reanuda igual.
+        if self._hilo is not None:
             self._cola.put("reanudar")
 
     def describe(self, timeout: float = 3.0) -> list[tuple[str, str]]:

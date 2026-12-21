@@ -8,6 +8,7 @@ barra de menú, música) se elige abajo, una sola vez, según la plataforma.
 from __future__ import annotations
 
 import argparse
+import copy
 import queue
 import sys
 import threading
@@ -23,7 +24,7 @@ from .audio.capture import (
 from .audio.encode import has_speech, limpiar_cjk, looks_hallucinated
 from .audio.vad import Segmenter
 from . import cuenta, log, media
-from .config import Config, empaquetado, load_config, project_root
+from .config import Config, diferencias, empaquetado, load_config, project_root
 from .context import window
 from .eventos import Event, HotkeyEvent
 from .format import commands, fechas as fmt_fechas, literales
@@ -51,6 +52,28 @@ else:
 
 # Dónde vive el icono de Dilo, para los mensajes.
 _ICONO = "la barra de menú" if ES_MAC else "la bandeja"
+_MIC_SISTEMA = "el del sistema" if ES_MAC else "el de Windows"
+
+# Lo que Dilo aplica sin reiniciarse cuando config.toml cambia en disco: los
+# ajustes de la ventana. Todo lo demás se lee una sola vez, al arrancar. Si se
+# añade algo aquí, hay que aplicarlo en Dilo._aplicar_ajustes.
+EN_CALIENTE = frozenset({
+    ("hotkeys", "ptt"),
+    ("audio", "device"),
+    ("vad", "silence_ms"),
+    ("format", "command_mode"),
+    ("media", "pause_playback"),
+    ("ui", "orb"),
+})
+
+
+def _firma(ruta) -> tuple[int, int] | None:
+    """(fecha de modificación en ns, tamaño) de un archivo; None si no está."""
+    try:
+        st = ruta.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
 
 
 def _abrir(ruta, como_texto: bool = False) -> None:
@@ -196,6 +219,7 @@ class Dilo:
             cfg.hotkeys.repegar,
             lambda: threading.Thread(target=self._repegar, daemon=True).start())
         self._salir = threading.Event()
+        self._preparar_ajustes()
         acciones = {
             "Abrir Dilo": _abrir_ajustes,
             "Pegar de nuevo el último dictado": lambda: threading.Thread(
@@ -348,19 +372,29 @@ class Dilo:
                 try:
                     ev = self.events.get(timeout=0.5)
                 except queue.Empty:
-                    continue
-                try:
-                    self._dispatch(ev)
-                except Exception as exc:
-                    # Un evento malo no puede tumbar la app. Antes, cualquier
-                    # excepción aquí salía del bucle y Dilo moría en silencio:
-                    # el síntoma era "funcionó un rato y después nada".
-                    import traceback
-                    print(f"  ✕ error procesando {ev.kind.name}: "
-                          f"{type(exc).__name__}: {exc}")
-                    traceback.print_exc()
-                    log.write(f"ERROR en {ev.kind.name}: {traceback.format_exc()}")
-                    self._recover()
+                    ev = None
+                if ev is not None:
+                    try:
+                        self._dispatch(ev)
+                    except Exception as exc:
+                        # Un evento malo no puede tumbar la app. Antes,
+                        # cualquier excepción aquí salía del bucle y Dilo
+                        # moría en silencio: el síntoma era "funcionó un rato
+                        # y después nada".
+                        import traceback
+                        print(f"  ✕ error procesando {ev.kind.name}: "
+                              f"{type(exc).__name__}: {exc}")
+                        traceback.print_exc()
+                        log.write(f"ERROR en {ev.kind.name}: {traceback.format_exc()}")
+                        self._recover()
+                # Entre un evento y el siguiente: lo que la ventana cambió en
+                # config.toml. Aquí no se cruza con un dictado a medio atender.
+                if self._ajustes_nuevos is not None or self._pendientes:
+                    try:
+                        self._aplicar_ajustes()
+                    except Exception:
+                        import traceback
+                        log.write(f"ERROR aplicando ajustes: {traceback.format_exc()}")
         except KeyboardInterrupt:
             print("\n  Saliendo...")
         finally:
@@ -376,11 +410,14 @@ class Dilo:
         """
         from .hotkeys import _KEY_VKS, _PRETTY
 
-        parts = [k.strip().lower() for k in self.cfg.hotkeys.ptt.split("+")]
+        spec = self.cfg.hotkeys.ptt
+        parts = [k.strip().lower() for k in spec.split("+")]
         seen: set[str] = set()
 
         def watch():
-            while True:
+            # Si se cambia la tecla desde la ventana, este vigilante se retira:
+            # _cambiar_atajo arranca otro con la nueva.
+            while self.cfg.hotkeys.ptt == spec:
                 for name in parts:
                     if name not in seen and any(
                         w.is_key_down(vk) for vk in _KEY_VKS[name]
@@ -552,19 +589,31 @@ class Dilo:
                          daemon=True).start()
 
     def _vigilar_archivos(self, cada_s: float = 2.0) -> None:
-        """Recarga el diccionario cuando cambia en disco.
+        """Recarga lo que la ventana de ajustes cambia en disco.
 
-        Así la ventana de ajustes —que corre en OTRO proceso— puede modificar
-        cosas sin reiniciar el dictado, y sin abrir ningún socket entre los dos.
-        Un puerto en escucha dispararía el aviso del cortafuegos de Windows en
-        el primer arranque, que en un producto es una pésima primera impresión.
+        Así la ventana —que corre en OTRO proceso— puede modificar cosas sin
+        reiniciar el dictado, y sin abrir ningún socket entre los dos. Un
+        puerto en escucha dispararía el aviso del cortafuegos de Windows en el
+        primer arranque, que en un producto es una pésima primera impresión.
+
+          * `diccionario.toml` se recarga entero (si hay historial).
+          * `config.toml`: los ajustes de la ventana (EN_CALIENTE) se aplican
+            sin reiniciar, desde el bucle de eventos (`_aplicar_ajustes`). Lo
+            demás queda anotado en el registro: se aplica al reiniciar.
         """
         ruta = dictionary.ruta()
+        self._iniciar_vigilancia_config()
 
         def vigilar():
             anterior = ruta.stat().st_mtime if ruta.exists() else 0.0
             while not self._shutdown_done:
                 time.sleep(cada_s)
+                try:
+                    self._revisar_config()
+                except Exception as exc:
+                    log.write(f"vigilancia de config.toml: {exc}")
+                if self.store is None:
+                    continue
                 try:
                     actual = ruta.stat().st_mtime if ruta.exists() else 0.0
                     if actual == anterior:
@@ -586,9 +635,256 @@ class Dilo:
                 except Exception as exc:
                     log.write(f"vigilancia de archivos: {exc}")
 
-        if self.store is not None:
-            threading.Thread(target=vigilar, name="dilo-vigilar",
-                             daemon=True).start()
+        threading.Thread(target=vigilar, name="dilo-vigilar",
+                         daemon=True).start()
+
+    # --- ajustes en caliente ------------------------------------------------
+
+    def _preparar_ajustes(self) -> None:
+        """Estado de los ajustes en caliente (ver `_aplicar_ajustes`)."""
+        # El vigilante deja aquí lo último leído de config.toml; el bucle de
+        # eventos lo recoge. El candado solo protege ese traspaso.
+        self._ajustes_candado = threading.Lock()
+        self._ajustes_nuevos: Config | None = None
+        # Tecla y micrófono que esperan a que termine el dictado en curso.
+        # Solo los toca el bucle de eventos.
+        self._pendientes: dict[str, str] = {}
+        self._espera_anotada = False
+        # Lo que el vigilante vio la última vez en disco.
+        self._config_firma: tuple[int, int] | None = None
+        self._config_visto: Config | None = None
+
+    def _iniciar_vigilancia_config(self) -> None:
+        """El punto de partida del vigilante: config.toml tal como está ahora.
+
+        Se pasa además al bucle de eventos, que lo compara con lo que está
+        corriendo: si la ventana guardó algo entre el arranque y este momento,
+        se aplica ya en vez de perderse.
+        """
+        self._config_firma = _firma(project_root() / "config.toml")
+        try:
+            visto = load_config()
+        except Exception as exc:
+            log.write(f"config.toml no se pudo releer para vigilarlo: {exc}")
+            self._config_visto = copy.deepcopy(self.cfg)
+            return
+        self._config_visto = visto
+        with self._ajustes_candado:
+            self._ajustes_nuevos = visto
+
+    def _revisar_config(self) -> None:
+        """Una vuelta del vigilante sobre config.toml (hilo del vigilante)."""
+        firma = _firma(project_root() / "config.toml")
+        if firma == self._config_firma:
+            return
+        if firma is not None and firma[1] == 0:
+            # Recién vaciado para escribirlo: se mira en la siguiente vuelta.
+            # Leído así, serían todos los valores por defecto.
+            return
+        self._config_firma = firma
+        try:
+            nuevo = load_config()
+        except Exception as exc:
+            log.write(f"config.toml cambió pero no se puede leer; sigo con lo "
+                      f"de antes: {exc}")
+            return
+        antes, self._config_visto = self._config_visto, nuevo
+        if antes is not None:
+            # La llave viene de .env, no de config.toml.
+            al_reiniciar = [f"{s}.{c}" for s, c in diferencias(antes, nuevo)
+                            if (s, c) not in EN_CALIENTE
+                            and (s, c) != ("openrouter", "api_key")]
+            if al_reiniciar:
+                log.write(f"config.toml: cambió {', '.join(al_reiniciar)}; eso "
+                          "se aplica al reiniciar Dilo")
+                if self.cfg.ui.verbose:
+                    print(f"  ↻ config.toml: {', '.join(al_reiniciar)} se aplica "
+                          "al reiniciar Dilo")
+        with self._ajustes_candado:
+            self._ajustes_nuevos = nuevo
+
+    def _aplicar_ajustes(self) -> None:
+        """Aplica lo que el vigilante encontró en config.toml.
+
+        Corre en el bucle de eventos, entre un evento y el siguiente: nunca se
+        cruza con un dictado que está empezando o terminando. Lo que solo se
+        lee al usarlo (modo comando, pausa) y lo que se puede cambiar con un
+        dictado en curso (orbe, música) se aplica en el acto. La tecla y el
+        micrófono esperan a que no haya dictado en curso: cambiarlos a mitad
+        cortaría la grabación o se perdería el soltar la tecla.
+
+        Cada cambio se intenta una sola vez. Si falla, sigue lo anterior y se
+        avisa en la bandeja (o la barra de menú); no se reintenta en cada vuelta.
+        """
+        t0 = time.perf_counter()
+        with self._ajustes_candado:
+            nuevo, self._ajustes_nuevos = self._ajustes_nuevos, None
+        hechos: list[str] = []
+        fallos: list[str] = []
+        if nuevo is not None:
+            self._aplicar_al_vuelo(nuevo, hechos, fallos)
+            # Lo que está en disco manda: si la tecla vuelve a la de antes
+            # antes de aplicarse, ya no queda nada pendiente.
+            self._pendientes = {}
+            if nuevo.hotkeys.ptt != self.cfg.hotkeys.ptt:
+                self._pendientes["ptt"] = nuevo.hotkeys.ptt
+            if nuevo.audio.device != self.cfg.audio.device:
+                self._pendientes["device"] = nuevo.audio.device
+            self._espera_anotada = False
+        if self._pendientes:
+            libre = (self._t_start is None and not self._handsfree
+                     and self._segmenter is None)
+            if libre:
+                pendientes, self._pendientes = self._pendientes, {}
+                if "ptt" in pendientes:
+                    self._cambiar_atajo(pendientes["ptt"], hechos, fallos)
+                if "device" in pendientes:
+                    self._cambiar_microfono(pendientes["device"], hechos, fallos)
+            elif not self._espera_anotada:
+                self._espera_anotada = True
+                log.write("ajustes: la tecla y el micrófono nuevos se aplican al "
+                          "terminar el dictado en curso")
+        if hechos or fallos:
+            self._informar_ajustes(hechos, fallos,
+                                   (time.perf_counter() - t0) * 1000)
+
+    def _aplicar_al_vuelo(self, nuevo: Config, hechos: list[str],
+                          fallos: list[str]) -> None:
+        """Lo que se puede cambiar aunque estés dictando."""
+        c = self.cfg
+        si_no = lambda v: "sí" if v else "no"
+
+        if nuevo.format.command_mode != c.format.command_mode:
+            # Se lee en cada transcripción: basta con cambiarlo.
+            c.format.command_mode = nuevo.format.command_mode
+            hechos.append(f"modo comando: {si_no(c.format.command_mode)}")
+
+        s = nuevo.vad.silence_ms
+        if s != c.vad.silence_ms:
+            # Se lee al encender manos libres. La invariante 4 manda: con
+            # lead + tail >= silencio, los segmentos se solaparían.
+            minimo = c.vad.lead_ms + c.vad.tail_ms
+            if (isinstance(s, (int, float)) and not isinstance(s, bool)
+                    and s > minimo):
+                c.vad.silence_ms = s
+                hechos.append(f"pausa que cierra una frase: {s} ms")
+            else:
+                fallos.append(f"la pausa de {s} ms es demasiado corta (tiene que "
+                              f"pasar de {minimo} ms); sigue en "
+                              f"{c.vad.silence_ms} ms")
+
+        if nuevo.media.pause_playback != c.media.pause_playback:
+            # Apagarla no deja nada en pausa: lo ya pausado se reanuda igual.
+            self.media.activar(nuevo.media.pause_playback)
+            c.media.pause_playback = nuevo.media.pause_playback
+            hechos.append(f"pausar la música: {si_no(c.media.pause_playback)}")
+
+        if nuevo.ui.orb != c.ui.orb:
+            self.orb.activar(nuevo.ui.orb)
+            c.ui.orb = nuevo.ui.orb
+            if c.ui.orb and self.orb.error:
+                fallos.append(f"el orbe no se pudo crear ({self.orb.error})")
+            else:
+                hechos.append(f"orbe: {si_no(c.ui.orb)}")
+
+    def _cambiar_atajo(self, ptt: str, hechos: list[str],
+                       fallos: list[str]) -> None:
+        """Cambia la tecla de dictar. Solo sin dictado en curso.
+
+        El detector nuevo arranca ANTES de soltar el viejo. En Mac comparten
+        el event tap, que así no se apaga entre medias; en Windows el nuevo
+        instala su propio hook. Si el nuevo no arranca, el viejo ni se enteró.
+        """
+        hk = self.cfg.hotkeys
+        nuevo = None
+        try:
+            nuevo = HotkeyListener(
+                on_event=self.events.put,
+                ptt=ptt,
+                handsfree_key=hk.handsfree_key,
+                backend=hk.backend,
+                poll_ms=hk.poll_ms,
+            )
+            nuevo.start()
+        except Exception as exc:
+            # Una tecla que no existe, o en Windows un hook que no se instala:
+            # la de antes sigue funcionando.
+            if nuevo is not None:
+                # Un hook que no arrancó a tiempo puede arrancar después: que
+                # no avise de nada y se vaya, sin frenar el bucle.
+                nuevo.silenciar()
+                threading.Thread(target=nuevo.stop, name="dilo-atajo-fallido",
+                                 daemon=True).start()
+            motivo = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+            fallos.append(f"la tecla «{ptt}» no sirve ({motivo}); sigue "
+                          f"{pretty(hk.ptt)}")
+            return
+        viejo = self.listener
+        viejo.silenciar()
+        self.listener = nuevo
+        # Sin dictado en curso, lo que quede en la cola solo puede venir del
+        # atajo viejo (una pulsación de hace un instante), que ya no es el
+        # atajo. Atendido después del cambio, empezaría una grabación cuyo
+        # soltar ya nadie avisaría.
+        self._vaciar_eventos()
+        hk.ptt = ptt
+        # Parar el viejo espera a sus hilos (en Windows, hasta 2 s): fuera del
+        # bucle de eventos. Callado como está, ya no puede avisar de nada.
+        threading.Thread(target=viejo.stop, name="dilo-atajo-viejo",
+                         daemon=True).start()
+        hechos.append(f"tecla para dictar: {pretty(ptt)}")
+        if nuevo.hook_error is not None:
+            log.write(f"atajo nuevo: {nuevo.hook_error}")
+        if not ES_MAC:
+            self._watch_raw_keys()
+
+    def _vaciar_eventos(self) -> None:
+        while True:
+            try:
+                self.events.get_nowait()
+            except queue.Empty:
+                return
+
+    def _cambiar_microfono(self, nombre: str, hechos: list[str],
+                           fallos: list[str]) -> None:
+        """Cambia de micrófono. Solo sin dictado en curso."""
+        antes = self.cfg.audio.device or _MIC_SISTEMA
+        try:
+            candidatos = resolve_candidates(nombre)
+        except Exception as exc:
+            # Por ejemplo, uno conectado después de arrancar Dilo: el sistema
+            # de audio de este proceso todavía no lo conoce.
+            log.write(f"micrófono «{nombre}»: {exc}")
+            fallos.append(f"no encontré el micrófono «{nombre or _MIC_SISTEMA}»; "
+                          f"sigue {antes} (si lo acabas de conectar, reinicia Dilo)")
+            return
+        try:
+            self.capture.cambiar_candidatos(candidatos)
+        except Exception as exc:
+            # Solo en always_on, que lo abre en el acto. El siguiente dictado
+            # lo vuelve a intentar.
+            fallos.append(f"no pude abrir el micrófono «{nombre or _MIC_SISTEMA}» "
+                          f"({str(exc).splitlines()[0]})")
+        self._candidates = candidatos
+        self.cfg.audio.device = nombre
+        hechos.append(f"micrófono: {nombre or _MIC_SISTEMA}")
+
+    def _informar_ajustes(self, hechos: list[str], fallos: list[str],
+                          ms: float) -> None:
+        if hechos:
+            log.write(f"ajustes aplicados sin reiniciar en {ms:.0f} ms: "
+                      + "; ".join(hechos))
+            if self.cfg.ui.verbose:
+                print("  ↻ ajustes aplicados: " + "; ".join(hechos))
+        if not fallos:
+            return
+        for f in fallos:
+            log.write(f"ajustes: NO aplicado: {f}")
+            print(f"  ✕ ajuste no aplicado: {f}")
+        if self.tray is not None:
+            texto = "; ".join(fallos)
+            self.tray.notificar("Dilo no pudo aplicar un ajuste",
+                                texto[0].upper() + texto[1:] + ".", aviso=True)
 
     def _vigilar_saldo(self, cada_s: float = 1800.0) -> None:
         """Avisa en la bandeja cuando el saldo de OpenRouter va a acabarse.
@@ -653,19 +949,29 @@ class Dilo:
             return
 
         def latir():
-            previo = self.listener.polls
+            oyente = self.listener
+            previo = oyente.polls
             while not self._shutdown_done:
                 time.sleep(cada_s)
                 if self._shutdown_done:
                     return
-                ahora = self.listener.polls
+                if self.listener is not oyente:
+                    # Se cambió la tecla desde la ventana: el detector es otro
+                    # y cuenta desde cero. Este minuto no se juzga; si no,
+                    # saldría una falsa alarma de polling lento.
+                    oyente = self.listener
+                    previo = oyente.polls
+                    log.write(f"latido · vivo · atajo recién cambiado · "
+                              f"{self._session_count} dictados")
+                    continue
+                ahora = oyente.polls
                 vueltas = ahora - previo
                 previo = ahora
                 salud = vueltas / esperadas if esperadas else 1.0
                 aviso = "  ATENCIÓN: el polling va lento" if salud < 0.5 else ""
                 log.write(
                     f"latido · vivo · {vueltas} sondeos ({salud*100:.0f}% de lo "
-                    f"esperado) · {self.listener.chords} acordes · "
+                    f"esperado) · {oyente.chords} acordes · "
                     f"{self._session_count} dictados{aviso}"
                 )
 
