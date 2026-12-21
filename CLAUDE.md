@@ -2,7 +2,9 @@
 
 Dictado por voz para Windows y macOS (Python 3.14, ASR y pulido vía OpenRouter).
 
-- Nota canónica en la bóveda: `C:\Users\usaah\Documents\Sistema_Central\Sistema_Central\Trabajo\Dilo\Dilo_Index.md`
+- Nota canónica en la bóveda: `Trabajo/Dilo/Dilo_Index.md`.
+  En Mac: `~/Desktop/sistema_central_v2/Trabajo/Dilo/Dilo_Index.md`.
+  En Windows: `C:\Users\usaah\Documents\Sistema_Central\Sistema_Central\Trabajo\Dilo\Dilo_Index.md`.
 - Estado y decisiones técnicas: `docs/03-estado.md`. Arquitectura: `docs/02-arquitectura.md`.
 - **Antes de tocar la interfaz** (`src/dilo/ui/`), lee `docs/04-reglas-diseno.md`: una sola escala de botones, contenedores que no se desbordan, nada de controles nativos y no nombrar competidores.
 - Dilo suele estar corriendo mientras se trabaja aquí (`pythonw -m dilo`): los cambios de código no se aplican hasta reiniciarlo. `diccionario.toml` y los ajustes de la ventana en `config.toml` (tecla, micrófono, pausa, orbe, música, modo comando) sí se recargan en caliente; el resto de `config.toml`, al reiniciar.
