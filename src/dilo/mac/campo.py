@@ -91,7 +91,18 @@ class LectorCampos:
             AS.AXUIElementSetMessagingTimeout(sistema, _PLAZO_S)
             elemento = _atributo(AS, sistema, AS.kAXFocusedUIElementAttribute)
             if elemento is None:
-                return Captura(motivo="sin foco")
+                # Electron sin la accesibilidad encendida no dice qué tiene el
+                # foco (pasó con Claude en la primera prueba en vivo). Se
+                # pregunta a la app del frente, y si tampoco contesta cuenta
+                # como ilegible: así el vigilante le pide que publique su texto.
+                pid = self._pid_al_frente()
+                if not pid or pid == self._propio:
+                    return Captura(motivo="sin foco")
+                app = AS.AXUIElementCreateApplication(pid)
+                AS.AXUIElementSetMessagingTimeout(app, _PLAZO_S)
+                elemento = _atributo(AS, app, AS.kAXFocusedUIElementAttribute)
+                if elemento is None:
+                    return Captura(pid=pid, motivo="ilegible")
             err, pid = AS.AXUIElementGetPid(elemento, None)
             pid = 0 if err else int(pid)
             if not pid or pid == self._propio:
@@ -186,6 +197,14 @@ class LectorCampos:
             log.write(f"ediciones: no pude devolver la accesibilidad como estaba ({exc})")
 
     # --- de qué app se trata ---------------------------------------------------
+
+    @staticmethod
+    def _pid_al_frente() -> int:
+        try:
+            app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+            return int(app.processIdentifier()) if app is not None else 0
+        except Exception:
+            return 0
 
     @staticmethod
     def _app(pid: int):
