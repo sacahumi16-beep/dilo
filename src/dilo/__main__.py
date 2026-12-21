@@ -23,6 +23,7 @@ from .audio.capture import (
 )
 from .audio.encode import has_speech, limpiar_cjk, looks_hallucinated
 from .audio.vad import FiltroSinPausas, FinSesion, Segmenter
+from .asr.trozos import TranscripcionPorTrozos
 from . import cuenta, log, media
 from .config import Config, diferencias, empaquetado, load_config, project_root
 from .context import window
@@ -196,6 +197,8 @@ class Dilo:
         )
 
         self._t_start: float | None = None
+        # Transcripción por trozos del dictado en curso (asr/trozos.py).
+        self._trozos: TranscripcionPorTrozos | None = None
         self._handsfree = False
         self._session_cost = 0.0
         self._session_count = 0
@@ -982,6 +985,7 @@ class Dilo:
         if self._guard is not None:
             self._guard.cancel()
         self._t_start = None
+        self._soltar_trozos()
         # vaciar=True: un error en un evento ajeno (el orbe, media, un _begin
         # que falla) NO puede tirar frases que el usuario ya dijo.
         if self._segmenter is not None:
@@ -1097,6 +1101,8 @@ class Dilo:
             self._guard.cancel()
             self._guard = None
         self._t_start = None
+        # Manos libres trocea a su manera (vad.Segmenter) y pega cada frase.
+        self._soltar_trozos()
         self._handsfree = True
 
         try:
@@ -1235,6 +1241,7 @@ class Dilo:
 
         log.write(f"grabando · micrófono {'reutilizado' if not opened_ms else f'abierto en {opened_ms:.0f} ms'}")
         self._t_start = self.capture.now()
+        self._empezar_trozos(self._t_start)
         self.listener.recording = True
         self._ctx = window.current()
         self.orb.set_state("recording")
@@ -1255,7 +1262,32 @@ class Dilo:
         self._guard.daemon = True
         self._guard.start()
 
+    def _empezar_trozos(self, t_start: float) -> None:
+        self._soltar_trozos()
+        if self.cfg.audio.trozos_min_s <= 0:
+            return
+        try:
+            self._trozos = TranscripcionPorTrozos(
+                self.capture,
+                lambda m: self.asr.transcribe(m, self.cfg.audio.sample_rate),
+                t_start, self.cfg.audio.preroll_ms,
+                sample_rate=self.cfg.audio.sample_rate,
+                min_trozo_s=self.cfg.audio.trozos_min_s,
+                pausa_ms=self.cfg.audio.trozos_pausa_ms,
+                frame_ms=self.cfg.vad.frame_ms,
+            )
+        except Exception as exc:
+            # Sin trozos se transcribe entero al soltar, como siempre.
+            log.write(f"trozos: no pude empezar ({type(exc).__name__}: {exc})")
+            self._trozos = None
+
+    def _soltar_trozos(self) -> None:
+        trozos, self._trozos = self._trozos, None
+        if trozos is not None:
+            trozos.descartar()
+
     def _cancel(self, quiet: bool = False) -> None:
+        self._soltar_trozos()
         if self._guard is not None:
             self._guard.cancel()
         self.capture.release()
@@ -1284,28 +1316,40 @@ class Dilo:
         beep("stop", self.cfg.ui.beep)
 
         samples = self.capture.read_since(t_start, self.cfg.audio.preroll_ms)
+        trozos, self._trozos = self._trozos, None
+        if trozos is not None:
+            try:
+                trozos.cerrar(self.capture.total_samples)
+            except Exception as exc:
+                log.write(f"trozos: no pude cerrar ({type(exc).__name__}: {exc})")
+                trozos.descartar()
+                trozos = None
         self.capture.release()
         threading.Thread(
-            target=self._process, args=(samples, t_soltada), daemon=True
+            target=self._process, args=(samples, t_soltada, trozos), daemon=True
         ).start()
 
     # --- trabajo pesado (fuera del hilo de eventos) -------------------------
 
-    def _process(self, samples, t_soltada: float | None = None) -> None:
+    def _process(self, samples, t_soltada: float | None = None,
+                 trozos: TranscripcionPorTrozos | None = None) -> None:
         # try/finally y no un resume por cada camino de salida: este método
         # tiene cinco returns distintos, y si uno se olvidara la música se
         # quedaría pausada para siempre.
         try:
-            self._process_inner(samples, t_soltada)
+            self._process_inner(samples, t_soltada, trozos)
         finally:
             self.media.resume()
 
-    def _process_inner(self, samples, t_soltada: float | None = None) -> None:
-        self._transcribir_e_inyectar(samples, self._ctx, t_soltada=t_soltada)
+    def _process_inner(self, samples, t_soltada: float | None = None,
+                       trozos: TranscripcionPorTrozos | None = None) -> None:
+        self._transcribir_e_inyectar(samples, self._ctx, t_soltada=t_soltada,
+                                     trozos=trozos)
 
     def _transcribir_e_inyectar(self, samples, ctx, continua: bool = False,
                                 t_soltada: float | None = None,
-                                fallido_id: str | None = None) -> None:
+                                fallido_id: str | None = None,
+                                trozos: TranscripcionPorTrozos | None = None) -> None:
         """Camino único de audio a texto, compartido por push-to-talk y por
         cada segmento de manos libres.
 
@@ -1322,6 +1366,8 @@ class Dilo:
 
         speech, detail = has_speech(samples)
         if not speech:
+            if trozos is not None:
+                trozos.descartar()
             self.orb.set_state("idle")
             log.write(f"descartado sin voz: {detail}")
             if self.cfg.ui.verbose:
@@ -1334,7 +1380,18 @@ class Dilo:
         ms_captura = (t0 - t_soltada) * 1000 if t_soltada is not None else 0.0
         try:
             with log.Timer(f"transcribir {seconds:.1f}s"):
-                result = self.asr.transcribe(samples, sr)
+                result = None
+                if trozos is not None:
+                    try:
+                        result = trozos.resultado()
+                    except Exception as exc:
+                        # Un trozo falló: el audio entero, como siempre. Solo
+                        # cuesta tiempo; el texto no se pierde.
+                        log.write(f"trozos: falló un trozo ({_short_error(exc)}); "
+                                  f"transcribo el audio entero")
+                        result = None
+                if result is None:
+                    result = self.asr.transcribe(samples, sr)
         except Exception as exc:
             # LA INVARIANTE Nº1. Antes de esto, un fallo de red hacía `return` y
             # el audio se recolectaba: la persona había hablado treinta segundos

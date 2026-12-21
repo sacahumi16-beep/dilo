@@ -379,6 +379,21 @@ class AudioCapture:
 
         return decimate(raw, self.factor) if decimar else raw
 
+    def indice_desde(self, t_start: float, preroll_ms: int = 0) -> int | None:
+        """La posición del contador donde empieza `read_since(t_start, ...)`.
+
+        Para quien trocea el mismo audio mientras se graba: así el primer
+        trozo arranca exactamente donde arrancará el audio completo. None si
+        el micrófono todavía no entregó nada.
+        """
+        with self._lock:
+            if self._t0 is None or self._total == 0:
+                return None
+            begin = t_start - preroll_ms / 1000.0
+            start_sample = int(round((begin - self._t0) * self.native_rate))
+            oldest = max(0, self._total - self._capacity)
+            return max(oldest, min(start_sample, self._total))
+
     def read_since(self, t_start: float, preroll_ms: int = 0) -> np.ndarray:
         """Audio desde `t_start` menos `preroll_ms`, ya decimado a sample_rate."""
         with self._lock:

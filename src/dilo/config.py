@@ -100,6 +100,11 @@ class AudioConfig:
     codec: str = "flac"
     mode: str = "on_demand"
     idle_close_s: float = 8.0
+    # Transcribir mientras hablas (asr/trozos.py): con la tecla pulsada, en
+    # cada pausa de `trozos_pausa_ms` tras al menos `trozos_min_s` se manda
+    # ese trozo a transcribir. Al soltar solo falta el último. 0 lo apaga.
+    trozos_min_s: float = 6.0
+    trozos_pausa_ms: int = 400
 
 
 # El atajo por defecto. En Windows, Ctrl derecho: ninguna app lo usa solo. Los

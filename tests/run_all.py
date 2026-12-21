@@ -20,6 +20,7 @@ from pathlib import Path
 TESTS = [
     ("test_hotkeys.py", "máquina de estados del atajo", False),
     ("test_vad.py", "VAD y segmentación por silencios", False),
+    ("test_trozos.py", "transcribir por trozos mientras se habla", False),
     ("test_hook_live.py", "hook y polling con teclas reales", True),
     ("test_rctrl_live.py", "atajo Ctrl derecho", True),
     ("test_capture_wasapi.py", "micrófono por WASAPI", True),
