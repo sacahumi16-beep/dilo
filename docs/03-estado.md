@@ -117,6 +117,7 @@ Esc mientras graba     → cancelar
 | Música: **pausa con margen** | Un dictado cancelado al instante (⌥2, un toque) no toca la música. Y entre pausar y reanudar pasan al menos 0,8 s: Spotify ignora un «sigue» mientras aplica la pausa, y en la primera prueba en vivo se quedó parada |
 | Un **aviso del sistema** al frente no se queda con el dictado | «Dilo quiere controlar Spotify» sale justo al empezar el primer dictado con música y se pone al frente. Como app activa cuenta la de detrás (`app_detras`), y el pegado espera hasta 20 s a que lo contestes; si sigue ahí, el texto queda en el portapapeles |
 | **Aprende de lo que corriges a mano** (`learn/ediciones.py`) | El 97 % de los dictados van a la app de Claude, y ahí se corrige a mano lo mal oído. Se relee el campo por Accesibilidad durante 2 min; a la 2.ª corrección igual pasa al diccionario. Claude es Electron: Dilo le enciende `AXManualAccessibility` (lo documentado por Electron) y lo apaga al salir. Interruptor en Ajustes → «Aprender de tus correcciones» |
+| **Se reinicia solo al cambiar el código** (`recarga.py`, solo desde el repo) | Cada arreglo exigía salir y abrir Dilo a mano. Espera 4 s sin cambios, comprueba en otro proceso que el código importa, y se reinicia cuando no hay dictado en curso. Un `sh` aparte espera a que muera el proceso (el candado de instancia se suelta al morir) y lo abre con `open`, para que macOS lo siga reconociendo como Dilo |
 | Sin llave, Dilo.app **abre la ventana** | No hay consola donde pedirla. Al conectarla, la ventana arranca el dictado |
 
 ### Estado

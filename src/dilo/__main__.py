@@ -229,6 +229,11 @@ class Dilo:
             cfg.hotkeys.repegar,
             lambda: threading.Thread(target=self._repegar, daemon=True).start())
         self._salir = threading.Event()
+        # Dictados que se están transcribiendo o pegando ahora mismo; con
+        # alguno en marcha no hay recarga de código (recarga.py).
+        self._en_curso = 0
+        self._en_curso_candado = threading.Lock()
+        self._codigo_nuevo = False
         self._preparar_ajustes()
         acciones = {
             "Abrir Dilo": _abrir_ajustes,
@@ -406,6 +411,8 @@ class Dilo:
                     except Exception:
                         import traceback
                         log.write(f"ERROR aplicando ajustes: {traceback.format_exc()}")
+                if self._codigo_nuevo and self._libre_para_reiniciar():
+                    self._reiniciar_con_codigo_nuevo()
         except KeyboardInterrupt:
             print("\n  Saliendo...")
         finally:
@@ -605,6 +612,58 @@ class Dilo:
         threading.Thread(target=trabajar, name="dilo-aprender",
                          daemon=True).start()
 
+    def _recarga_activa(self) -> bool:
+        """Solo en Mac y desde el repo: empaquetado el código no cambia, y en
+        Windows falta el relanzador."""
+        return ES_MAC and not empaquetado()
+
+    def _revisar_codigo(self, estado: dict) -> None:
+        """Una vuelta del vigilante sobre src/dilo (ver recarga.py)."""
+        from . import recarga
+
+        if self._codigo_nuevo:
+            return
+        firma = recarga.firma()
+        ahora = time.monotonic()
+        if "firma" not in estado:
+            estado.update(firma=firma, cambio=None, fallida=None)
+            return
+        if firma != estado["firma"]:
+            estado.update(firma=firma, cambio=ahora)
+            return
+        if estado["cambio"] is None or ahora - estado["cambio"] < recarga.QUIETO_S:
+            return
+        estado["cambio"] = None
+        if firma == estado["fallida"]:
+            return
+        error = recarga.error_al_cargar()
+        if error:
+            estado["fallida"] = firma
+            log.write(f"recarga: el código nuevo no carga ({error}); sigo con "
+                      "el de antes hasta el próximo cambio")
+            return
+        log.write("recarga: código nuevo listo; me reinicio en cuanto no "
+                  "estés dictando")
+        self._codigo_nuevo = True
+
+    def _libre_para_reiniciar(self) -> bool:
+        return (self._t_start is None and not self._handsfree
+                and self._segmenter is None and self._segments.empty()
+                and self._en_curso == 0)
+
+    def _reiniciar_con_codigo_nuevo(self) -> None:
+        from . import recarga
+
+        self._codigo_nuevo = False
+        try:
+            recarga.relanzar_al_morir()
+        except Exception as exc:
+            log.write(f"recarga: no pude dejar encargado el reinicio ({exc}); "
+                      "sigo con el código de antes")
+            return
+        log.write("recarga: me reinicio para usar el código nuevo")
+        self._salir.set()
+
     def _crear_vigilante(self):
         """Aprende de lo que corriges a mano (learn/ediciones.py).
 
@@ -656,12 +715,18 @@ class Dilo:
 
         def vigilar():
             anterior = ruta.stat().st_mtime if ruta.exists() else 0.0
+            codigo: dict = {}
             while not self._shutdown_done:
                 time.sleep(cada_s)
                 try:
                     self._revisar_config()
                 except Exception as exc:
                     log.write(f"vigilancia de config.toml: {exc}")
+                if self._recarga_activa():
+                    try:
+                        self._revisar_codigo(codigo)
+                    except Exception as exc:
+                        log.write(f"recarga: {type(exc).__name__}: {exc}")
                 if self.store is None:
                     continue
                 try:
@@ -1408,7 +1473,18 @@ class Dilo:
         self._transcribir_e_inyectar(samples, self._ctx, t_soltada=t_soltada,
                                      trozos=trozos)
 
-    def _transcribir_e_inyectar(self, samples, ctx, continua: bool = False,
+    def _transcribir_e_inyectar(self, *args, **kwargs) -> None:
+        """Cuenta los dictados en marcha: con uno a medias no se recarga el
+        código. El trabajo de verdad está en `_transcribir_e_inyectar_`."""
+        with self._en_curso_candado:
+            self._en_curso += 1
+        try:
+            self._transcribir_e_inyectar_(*args, **kwargs)
+        finally:
+            with self._en_curso_candado:
+                self._en_curso -= 1
+
+    def _transcribir_e_inyectar_(self, samples, ctx, continua: bool = False,
                                 t_soltada: float | None = None,
                                 fallido_id: str | None = None,
                                 trozos: TranscripcionPorTrozos | None = None) -> None:

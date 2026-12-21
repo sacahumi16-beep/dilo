@@ -10,8 +10,12 @@ Dictado por voz para Windows y macOS (Python 3.14, ASR y pulido vía OpenRouter)
 - Dilo suele estar corriendo mientras se trabaja aquí (`pythonw -m dilo`): los cambios de código no se aplican hasta reiniciarlo. `diccionario.toml` y los ajustes de la ventana en `config.toml` (tecla, micrófono, pausa, orbe, música, modo comando, aprender de tus correcciones) sí se recargan en caliente; el resto de `config.toml`, al reiniciar.
 - No correr `tests/run_all.py` completo con el equipo en uso: varias pruebas pulsan teclas y abren el micrófono.
 - **En Mac**: Dilo corre como `~/Applications/Dilo.app`, un lanzador
-  (`empaquetar/mac/`) que carga el código del repo con `.venv`. Los cambios se
-  aplican al reiniciarlo (barra de menú → «Salir de Dilo» y abrirlo otra vez).
+  (`empaquetar/mac/`) que carga el código del repo con `.venv`. **Se reinicia
+  solo** cuando cambia un `.py` de `src/dilo` (`recarga.py`): espera 4 s sin
+  cambios, comprueba en otro proceso que el código carga y espera a que no haya
+  un dictado en curso. Si no carga, sigue con el de antes y lo anota en
+  `dilo.log` («recarga: …»). Así que guardar a medias un cambio de varios
+  archivos puede reiniciarlo con la mitad: termina el cambio de un tirón.
   No reconstruyas la app salvo que cambie `dilo.c`, `Info.plist` o el icono:
   cambia su firma y macOS vuelve a pedir los permisos.
 - **En Mac, nunca abras el micrófono ni publiques teclas desde la shell del

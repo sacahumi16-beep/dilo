@@ -131,6 +131,8 @@ _MARCAS = frozenset([("mejor", "dicho"), ("quiero", "decir"),
 # nada. «no configure, digo, no confunda» solo necesita dos.
 _MARCA_SUELTA = {"perdon": 8, "perdona": 8, "digo": 4}
 _VENTANA = 8   # palabras retractadas que se perdonan antes de la marca
+# Lo que remata una corrección justo después de la marca, y el pulido quita.
+_REMATES = frozenset(["mejor", "bueno"])
 
 # Pronombres que se pegan al verbo. El pulido los une al conjugar («poder ver»
 # -> «poder verse»); sin esto una palabra de tres letras parecería borrada.
@@ -408,6 +410,10 @@ class Formatter:
                 # La marca también desaparece, y con ella el «no» que suele
                 # precederla («el martes, no, perdón, el miércoles»).
                 exentas.update(pal_crudo[max(0, i - ventana):i + tam])
+                # «…el lunes, perdón, el martes mejor»: el «mejor» que remata
+                # la corrección también sobra.
+                exentas.update(p2 for p2 in pal_crudo[i + tam:i + tam + 6]
+                               if p2 in _REMATES)
 
         for p in pal_crudo:
             if p in exentas or esta(p):
