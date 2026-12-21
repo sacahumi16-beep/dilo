@@ -4,8 +4,8 @@
 #
 #     git tag v1.1.0 && git push origin v1.1.0
 #
-# o a mano desde la pestaña Actions (sin etiqueta: solo construye y deja los
-# archivos en la ejecución, sin release).
+# Al subir a master o mac un cambio del empaquetado, o a mano desde Actions,
+# solo construye y deja los instaladores en la ejecución, sin release.
 #
 # El release queda en BORRADOR a propósito: nadie lo ve hasta que alguien
 # descarga los instaladores, los prueba en un Windows y en un Mac, y pulsa
@@ -19,6 +19,15 @@ name: Publicar versión
 on:
   push:
     tags: ["v*"]
+    # Un cambio en el empaquetado se prueba al subirlo, sin esperar a una
+    # versión: solo construye, el release sale únicamente de una etiqueta.
+    branches: ["master", "mac"]
+    paths:
+      - "Dilo.spec"
+      - "DiloMac.spec"
+      - "pyproject.toml"
+      - "empaquetar/**"
+      - ".github/workflows/publicar.yml"
   workflow_dispatch:
 
 permissions:
