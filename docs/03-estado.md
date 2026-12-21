@@ -138,12 +138,21 @@ dictado cancelado al instante (⌥2). El usuario dio la prueba por buena sin
 probar en vivo ⌥⇧V, ⌥2 después del arreglo, los ajustes en caliente ni el
 dictado en otras apps.
 
-**Aprender de lo que corriges (2026-12-21): sin probar en vivo.** Pasan
-`test_ediciones` (campo y reloj falsos) y las de aprendizaje. Falta ver en el
-Mac real si la app de Claude publica el texto de su campo al encenderle
-`AXManualAccessibility`, y si eso la hace ir más lenta. Se ve en `dilo.log`:
-«ediciones: … es de Electron», «corregiste «x» → «y»» o «no puedo ver el
-campo (motivo)». La migración 4 añade `correcciones.manuales`.
+**Aprender de lo que corriges: probado en vivo el 2026-12-21** en la app de
+Claude. Encenderle `AXManualAccessibility` funciona: «Jason» → «JSON» se anotó
+a la primera corrección y pasó al diccionario a la segunda. Dos fallos
+destapados y arreglados: Claude sin accesibilidad no dice qué tiene el foco
+(ahora se pregunta a la app del frente), y tras reiniciar tarda ~2 s en
+publicar su campo (ahora se le pide al empezar a grabar). Sin medir: si Claude
+va más lenta con la accesibilidad encendida. Sin probar en otras apps.
+
+**Retractaciones:** «digo» y el «mejor» que remata una corrección ya se
+resuelven (prompt, compuerta y guardarraíl). Probado con el modelo real; en
+vivo solo con «perdón».
+
+**Recarga sola del código (`recarga.py`):** probado el relanzador con un
+proceso falso; el ciclo completo de Dilo cerrándose y abriéndose solo aún no
+se ha visto en vivo. Se ve en `dilo.log` («recarga: …»).
 
 **Sin probar en Windows:** los ajustes en caliente (rama
 `claude/sweet-matsumoto-6e6d81`, ya unida a `mac`) tocan también `hotkeys.py`,
