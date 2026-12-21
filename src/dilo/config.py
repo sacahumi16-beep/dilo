@@ -220,6 +220,9 @@ class StoreConfig:
     # Cuántos términos del diccionario caben en el prompt del pulido. Meter
     # cientos diluye el sesgo y cuesta tokens sin mejorar nada.
     max_terminos_prompt: int = 40
+    # Aprender de lo que corriges a mano después de dictar
+    # (learn/ediciones.py). Por ahora solo en Mac.
+    aprender_correcciones: bool = True
 
 
 @dataclass

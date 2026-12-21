@@ -27,7 +27,7 @@ from pathlib import Path
 from .. import log
 from ..config import project_root
 
-ESQUEMA_VERSION = 2
+ESQUEMA_VERSION = 4
 
 _MIGRACIONES = {
     1: """
@@ -104,6 +104,12 @@ _MIGRACIONES = {
     -- que leer el buffer, cerrar el microfono y comprobar que hay voz no los
     -- medía nadie. Es tiempo que el usuario espera igual.
     ALTER TABLE dictados ADD COLUMN t_captura_ms REAL NOT NULL DEFAULT 0;
+    """,
+    4: """
+    -- Cuántas veces de `veces` fueron correcciones hechas a mano en la app
+    -- donde se pegó el dictado (learn/ediciones.py). Valen más que las del
+    -- pulido: alguien se tomó la molestia de arreglarlo, así que maduran antes.
+    ALTER TABLE correcciones ADD COLUMN manuales INTEGER NOT NULL DEFAULT 0;
     """,
 }
 
@@ -227,14 +233,24 @@ class Store:
     def anotar_correccion(self, oido: str, correcto: str, app: str = "") -> None:
         self._encolar(self._anotar_correccion, oido, correcto, app)
 
-    def _anotar_correccion(self, oido: str, correcto: str, app: str) -> None:
+    def anotar_correccion_manual(self, oido: str, correcto: str, app: str = "") -> None:
+        """Una corrección que hiciste a mano. Se escribe YA, en el hilo de
+        quien llama: el vigilante de ediciones promueve justo después y
+        necesita el par escrito (por la cola llegaría tarde)."""
+        if self.error is None:
+            self._anotar_correccion(oido, correcto, app, manual=True)
+
+    def _anotar_correccion(self, oido: str, correcto: str, app: str,
+                           manual: bool = False) -> None:
         conn = self._conn()
         conn.execute(
-            """INSERT INTO correcciones (oido, correcto, app, veces, visto)
-               VALUES (?,?,?,1,?)
+            """INSERT INTO correcciones (oido, correcto, app, veces, manuales, visto)
+               VALUES (?,?,?,1,?,?)
                ON CONFLICT(oido, correcto, app) DO UPDATE SET
-                 veces = veces + 1, visto = excluded.visto""",
-            (oido, correcto, app, datetime.now().isoformat(timespec="seconds")),
+                 veces = veces + 1, manuales = manuales + excluded.manuales,
+                 visto = excluded.visto""",
+            (oido, correcto, app, 1 if manual else 0,
+             datetime.now().isoformat(timespec="seconds")),
         )
         conn.commit()
 
@@ -319,8 +335,13 @@ class Store:
         except Exception:
             return []
 
-    def correcciones_maduras(self, minimo: int = 3) -> list[sqlite3.Row]:
+    def correcciones_maduras(self, minimo: int = 3,
+                             minimo_manual: int = 2) -> list[sqlite3.Row]:
         """Pares vistos suficientes veces como para volverse regla dura.
+
+        Del pulido hacen falta `minimo` en una misma app. Las que corregiste a
+        mano se suman entre apps y bastan `minimo_manual`: «jason» → «JSON»
+        corregido en Notas y luego en Claude ya es el mismo patrón.
 
         `promovida`: 0 pendiente, 1 ya es término, 2 rechazada desde la ventana
         («No aprender esto»). Las correcciones van por app, así que un rechazo
@@ -331,14 +352,19 @@ class Store:
             return []
         try:
             return self._conn().execute(
-                """SELECT oido, correcto, veces FROM correcciones c
-                   WHERE veces >= ? AND promovida = 0
+                """SELECT oido, correcto, MAX(veces) AS veces FROM correcciones c
+                   WHERE promovida = 0
+                     AND (veces >= ?
+                          OR (SELECT SUM(m.manuales) FROM correcciones m
+                              WHERE m.oido = c.oido
+                                AND m.correcto = c.correcto) >= ?)
                      AND NOT EXISTS (
                        SELECT 1 FROM correcciones r
                        WHERE r.oido = c.oido AND r.correcto = c.correcto
                          AND r.promovida = 2)
+                   GROUP BY oido, correcto
                    ORDER BY veces DESC""",
-                (minimo,),
+                (minimo, minimo_manual),
             ).fetchall()
         except Exception:
             return []

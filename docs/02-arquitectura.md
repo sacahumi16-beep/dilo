@@ -176,8 +176,19 @@ Tabla `terms(term, aliases[], scope, weight, enabled)`.
 
 ### Capa 2 — Correcciones aprendidas
 Tabla `corrections(heard, correct, app, count, last_seen)`.
-- **Fuente A (explícita):** hotkey "corregir último" → abre el texto en una mini-ventana,
-  el usuario edita, guardamos el diff. Cada diff palabra-a-palabra se vuelve un par.
+- **Fuente A (lo que corriges a mano, `learn/ediciones.py`, solo Mac por ahora):** al
+  pegar, se toma una foto del campo con foco (Accesibilidad, `mac/campo.py`) y se ubica
+  lo pegado. Durante 2 min se relee (cada 0,5 s al principio). Se compara con la última
+  versión vista quieta (dos lecturas iguales), para que al enviar un chat no cuente una
+  palabra a medio escribir. Solo valen cambios dentro de lo dictado, 1 a 1 (o 2–3 → 1,
+  «open rauter» → «OpenRouter»), con parecido ≥ 0,5. Se descartan tildes, flexiones,
+  muletillas, palabras comunes (`_COMUNES`) y reescrituras (> 40 % tocado o > 5 pares).
+  Mayúsculas solo si son de término (GitHub, JSON, o un nombre a mitad de frase). Pasan
+  al diccionario con **2** correcciones a mano, sumando entre apps (columna `manuales`).
+  En apps de Electron (Claude, Slack, VS Code) se enciende `AXManualAccessibility` en la
+  app donde se pegó, y se apaga al salir. Nunca lee campos de contraseña ni terminales;
+  el texto del campo no se guarda, solo los pares. En Windows falta el lector (UI Automation).
+  También existe `corrections.diff_manual`, para una corrección explícita desde la ventana.
 - **Fuente B (automática):** diff entre transcript crudo (etapa 1) y salida final (etapa 2).
   Cuando el formatter arregla el mismo término 3+ veces, se promueve a la Capa 1 sola.
 - Los pares con `count >= 3` se inyectan como reglas duras en el prompt.

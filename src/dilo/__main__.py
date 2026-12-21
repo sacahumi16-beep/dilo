@@ -65,6 +65,7 @@ EN_CALIENTE = frozenset({
     ("format", "command_mode"),
     ("media", "pause_playback"),
     ("ui", "orb"),
+    ("store", "aprender_correcciones"),
 })
 
 
@@ -218,6 +219,9 @@ class Dilo:
         self._segments: queue.Queue = queue.Queue()
         self._segment_worker: threading.Thread | None = None
         self._ultimo = commands.Ultimo()
+        # Vigilante de lo que corriges a mano; se crea en run(), con el
+        # historial ya abierto.
+        self._ediciones = None
         # Se compilan al arrancar, en start(). None = no sustituir nada.
         self._abreviaturas = None
         # Pega otra vez el último dictado (Alt+Shift+V por defecto).
@@ -288,6 +292,7 @@ class Dilo:
                   f"{len(snips)} snippets")
         if self.cfg.format.abreviaturas:
             self._abreviaturas = literales.compilar(abrevs, aviso=log.write)
+        self._ediciones = self._crear_vigilante()
         self.media.start()
         if self.tray is not None:
             self.tray.start()
@@ -515,8 +520,11 @@ class Dilo:
                 time.sleep(0.02)
             w.release_stuck_modifiers()
         out = texto + (" " if self.cfg.output.trailing_space else "")
-        self.injector.inject(out)
-        log.write(f'repegar: "{texto[:60]}" en {window.current().app or "?"}')
+        pegado = self.injector.inject(out)
+        app = window.current().app
+        if pegado and self._ediciones is not None:
+            self._ediciones.pegado(texto, app)
+        log.write(f'repegar: "{texto[:60]}" en {app or "?"}')
 
     def _tray_state(self, estado: str) -> None:
         """El icono de la bandeja refleja el mismo estado que el orbe.
@@ -563,6 +571,9 @@ class Dilo:
         # A partir de aquí ya hay reemplazo en la mano y seguimos en la misma
         # ventana: ahora sí se puede borrar.
         cola = " " if self.cfg.output.trailing_space else ""
+        if self._ediciones is not None:
+            # Lo que se reescribe no lo corregiste tú: no hay nada que aprender.
+            self._ediciones.olvidar_ultimo()
         self.injector.reemplazar(len(viejo) + len(cola), nuevo + cola)
         self._ultimo.guardar(nuevo, ctx.process)
         self.orb.set_state("done", hold_s=0.8)
@@ -593,6 +604,39 @@ class Dilo:
 
         threading.Thread(target=trabajar, name="dilo-aprender",
                          daemon=True).start()
+
+    def _crear_vigilante(self):
+        """Aprende de lo que corriges a mano (learn/ediciones.py).
+
+        Solo en Mac: en Windows falta el lector del campo (UI Automation).
+        Si algo falla aquí, Dilo dicta igual: solo no aprende de eso.
+        """
+        if not ES_MAC or self.store is None:
+            return None
+        try:
+            from .learn.ediciones import Vigilante
+            from .mac.campo import LectorCampos
+            return Vigilante(LectorCampos(), self.store,
+                             activo=self.cfg.store.aprender_correcciones,
+                             al_aprender=self._aprendido_a_mano)
+        except Exception as exc:
+            log.write(f"ediciones: no arrancó ({type(exc).__name__}: {exc})")
+            return None
+
+    def _aprendido_a_mano(self, pares, promovidas) -> None:
+        """Corre en el hilo del vigilante. Lo que pasa al diccionario se
+        avisa: es la única señal de que esto funciona sin abrir el registro."""
+        if self.cfg.ui.verbose:
+            for oido, correcto in pares:
+                print(f"  ✎ corregiste «{oido}» → «{correcto}»")
+            for oido, correcto in promovidas:
+                print(f"  ↑ aprendí: «{oido}» → «{correcto}»")
+        if promovidas and self.tray is not None:
+            nombres = ", ".join(f"«{c}»" for _o, c in promovidas)
+            self.tray.notificar(f"Dilo aprendió {nombres}",
+                                "La misma corrección se repitió; desde ahora lo "
+                                "tiene en el diccionario. Si no era eso, "
+                                "bórralo en Diccionario → Aprendidos.")
 
     def _vigilar_archivos(self, cada_s: float = 2.0) -> None:
         """Recarga lo que la ventana de ajustes cambia en disco.
@@ -784,6 +828,14 @@ class Dilo:
             self.media.activar(nuevo.media.pause_playback)
             c.media.pause_playback = nuevo.media.pause_playback
             hechos.append(f"pausar la música: {si_no(c.media.pause_playback)}")
+
+        if nuevo.store.aprender_correcciones != c.store.aprender_correcciones:
+            # Apagarlo suelta en el acto lo que se estaba vigilando.
+            c.store.aprender_correcciones = nuevo.store.aprender_correcciones
+            if self._ediciones is not None:
+                self._ediciones.activar(c.store.aprender_correcciones)
+            hechos.append("aprender de tus correcciones: "
+                          f"{si_no(c.store.aprender_correcciones)}")
 
         if nuevo.ui.orb != c.ui.orb:
             self.orb.activar(nuevo.ui.orb)
@@ -1030,6 +1082,9 @@ class Dilo:
         self.asr.close()
         if self.formatter is not None:
             self.formatter.close()
+        if self._ediciones is not None:
+            # Antes que el historial: aprende de lo que ya vio.
+            self._ediciones.parar()
         if self.store is not None:
             self.store.stop()
         if self._session_count:
@@ -1505,8 +1560,10 @@ class Dilo:
         if self.cfg.output.trailing_space:
             out += " "
         t_iny = time.perf_counter()
-        self.injector.inject(out)
+        pegado = self.injector.inject(out)
         ms_inyectar = (time.perf_counter() - t_iny) * 1000
+        if pegado and self._ediciones is not None:
+            self._ediciones.pegado(text, ctx.process)
         self._ultimo.guardar(text, ctx.process)
         log.write(f'inyectado en {ctx.app or "?"}: "{text[:80]}"')
         if fallido_id:

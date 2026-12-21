@@ -38,6 +38,7 @@ TESTS = [
     ("test_guardarrail.py", "el pulido no puede borrar palabras", False),
     ("test_dictionary.py", "diccionario personal y snippets", False),
     ("test_learning.py", "correcciones aprendidas", False),
+    ("test_ediciones.py", "aprender de lo que corriges a mano (campo simulado)", False),
     ("test_commands.py", "Command Mode", False),
     ("test_ui.py", "ventana de ajustes y puente con Python", True),
     ("test_media.py", "pausar y reanudar la reproducción", True),

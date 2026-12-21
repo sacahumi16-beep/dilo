@@ -88,6 +88,7 @@ class Api:
                 "bandeja": cfg.ui.tray,
                 "pausar_musica": cfg.media.pause_playback,
                 "command_mode": cfg.format.command_mode,
+                "aprender_correcciones": cfg.store.aprender_correcciones,
                 "carpeta": str(project_root()),
                 # La interfaz cambia algunos textos según el sistema: nombres
                 # de teclas, «bandeja» o «barra de menú».
@@ -166,7 +167,12 @@ class Api:
                     texto = _sustituir_clave(texto, "ptt", PTT_POR_DEFECTO)
 
             for clave, valor in cambios.items():
-                texto = _sustituir_clave(texto, clave, valor)
+                nuevo = _sustituir_clave(texto, clave, valor)
+                if nuevo == texto and clave in _SECCION_NUEVA:
+                    # Un config.toml anterior a esta clave no la tiene: sin
+                    # esto, el interruptor parecería guardarse y no haría nada.
+                    nuevo = _agregar_clave(texto, _SECCION_NUEVA[clave], clave, valor)
+                texto = nuevo
             tomllib.loads(texto)          # no guardar algo que no parsea
             _escribir_de_golpe(destino, texto)
             return {"ok": True, "corriendo": self._dilo_corriendo()[0]}
@@ -244,10 +250,14 @@ class Api:
                 """SELECT termino, alias, usos FROM terminos
                    WHERE origen = 'aprendido' ORDER BY usos DESC, termino"""
             ).fetchall()
+            salida = []
+            for f in filas:
+                suena = [a for a in f["alias"].split("\n") if a]
+                salida.append({"escribe": f["termino"], "suena": suena,
+                               "usos": f["usos"],
+                               "a_mano": _corregido_a_mano(conn, f["termino"], suena)})
             conn.close()
-            return [{"escribe": f["termino"],
-                     "suena": [a for a in f["alias"].split("\n") if a],
-                     "usos": f["usos"]} for f in filas]
+            return salida
         except Exception:
             return []
 
@@ -301,6 +311,11 @@ class Api:
                         f"UPDATE correcciones SET promovida = 0, veces = 0 "
                         f"WHERE correcto = ? AND oido IN ({marcas})",
                         (termino, *oidos))
+                    if _tiene_manuales(conn):
+                        conn.execute(
+                            f"UPDATE correcciones SET manuales = 0 "
+                            f"WHERE correcto = ? AND oido IN ({marcas})",
+                            (termino, *oidos))
             conn.close()
             return {"ok": True}
         except Exception as exc:
@@ -727,6 +742,41 @@ def _escribir_de_golpe(destino: Path, texto: str) -> None:
             if intento == 4:
                 raise
             time.sleep(0.05)
+
+
+def _tiene_manuales(conn) -> bool:
+    """La columna llega con la migración 4, que hace el núcleo al arrancar.
+    La ventana puede abrirse sobre una base que todavía no la tiene."""
+    return any(c[1] == "manuales"
+               for c in conn.execute("PRAGMA table_info(correcciones)"))
+
+
+def _corregido_a_mano(conn, termino: str, suena: list[str]) -> bool:
+    """¿Lo aprendió de algo que corregiste tú (y no solo del pulido)?"""
+    oidos = [a for a in suena if not a.startswith("NOTA:")]
+    if not oidos or not _tiene_manuales(conn):
+        return False
+    marcas = ",".join("?" * len(oidos))
+    fila = conn.execute(
+        f"SELECT COALESCE(SUM(manuales), 0) FROM correcciones "
+        f"WHERE correcto = ? AND oido IN ({marcas})", (termino, *oidos)).fetchone()
+    return bool(fila and fila[0])
+
+
+# Claves que un config.toml viejo puede no tener, y en qué sección van.
+_SECCION_NUEVA = {"aprender_correcciones": "store"}
+
+
+def _agregar_clave(texto: str, seccion: str, clave: str, valor) -> str:
+    """Añade `clave = valor` al principio de su sección (o crea la sección)."""
+    import re
+
+    linea = _sustituir_clave(f"{clave} = 0", clave, valor)
+    cabecera = re.compile(rf"^\[{re.escape(seccion)}\][ \t]*$", re.MULTILINE)
+    m = cabecera.search(texto)
+    if m is None:
+        return texto.rstrip("\n") + f"\n\n[{seccion}]\n{linea}\n"
+    return texto[:m.end()] + "\n" + linea + texto[m.end():]
 
 
 def _sustituir_clave(texto: str, clave: str, valor) -> str:

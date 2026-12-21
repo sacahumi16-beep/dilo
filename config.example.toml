@@ -192,6 +192,10 @@ enabled = true
 # Cuántos términos del diccionario caben en el prompt del pulido. Meter
 # cientos diluye el sesgo y cuesta tokens sin mejorar nada.
 max_terminos_prompt = 40
+# Si corriges a mano una palabra que dictaste («jason» por «JSON»), Dilo se fija
+# y a la segunda vez la agrega al diccionario. Relee solo el campo donde pegó,
+# durante dos minutos, y guarda solo el par de palabras. Por ahora solo en Mac.
+aprender_correcciones = true
 
 [media]
 # Pausa Spotify, YouTube, VLC y demás mientras dictas, y los reanuda al

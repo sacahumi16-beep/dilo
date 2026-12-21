@@ -380,6 +380,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <button class="sw" id="swOrbe" role="switch" aria-labelledby="l-orb"></button></div>
     <div class="fila"><div class="et"><b id="l-cmd">Modo comando</b><span>«hazlo más corto» reescribe lo anterior en vez de escribirse.</span></div>
       <button class="sw" id="swCmd" role="switch" aria-labelledby="l-cmd"></button></div>
+    <div class="fila" id="filaAprender" hidden><div class="et"><b id="l-apr">Aprender de tus correcciones</b><span>Si corriges a mano una palabra que dictaste, Dilo se fija. A la segunda vez, la agrega al diccionario.</span></div>
+      <button class="sw" id="swAprender" role="switch" aria-labelledby="l-apr"></button></div>
   </div>
   <h2 class="k">Archivos</h2>
   <div class="acciones">
@@ -878,20 +880,20 @@ async function cargarDiccionario(forzar=false){
   $("tab-apr").textContent = `Aprendidos (${(d.aprendidos||[]).length})`;
   const ap = $("aprendidos");
   if((d.aprendidos||[]).length){
-    ap.innerHTML = `<p class="mut peq" style="margin:0 0 var(--s3)">Dilo los aprendió solo: el pulido corrigió lo mismo tres veces. Si uno está mal, bórralo o pide que no lo vuelva a aprender.</p>` +
+    ap.innerHTML = `<p class="mut peq" style="margin:0 0 var(--s3)">Dilo los aprendió solo, de correcciones que se repitieron. Si uno está mal, bórralo o pide que no lo vuelva a aprender.</p>` +
       d.aprendidos.map((a,i)=>`<div class="card"><div class="fila" style="padding:0"><div class="et"><b>${esc(a.escribe)}</b>
-        <div class="meta" style="margin:var(--s1) 0 0">${(a.suena||[]).map(s=>`<span class="chip">${esc(s)}</span>`).join("")}<span class="mut peq">${nf.format(a.usos||0)} usos</span></div></div>
+        <div class="meta" style="margin:var(--s1) 0 0">${(a.suena||[]).map(s=>`<span class="chip">${esc(s)}</span>`).join("")}<span class="mut peq">${a.a_mano ? "Lo corregiste tú" : "Lo corrigió el pulido"} · ${nf.format(a.usos||0)} usos</span></div></div>
         <div class="acciones"><button class="btn sec sm" data-i="${i}" data-b="0">Borrar</button><button class="btn peligro" data-i="${i}" data-b="1">No aprender esto</button></div></div></div>`).join("");
     ap.querySelectorAll("button").forEach(b=>b.onclick=async ()=>{
       const a=d.aprendidos[+b.dataset.i], bloquear=b.dataset.b==="1";
-      if(bloquear && !await confirmar(`¿No aprender «${a.escribe}»?`, `Lo quito y no lo vuelvo a aprender aunque el pulido lo corrija otra vez, en ninguna app.`, "No aprender")) return;
+      if(bloquear && !await confirmar(`¿No aprender «${a.escribe}»?`, `Lo quito y no lo vuelvo a aprender aunque la corrección se repita, en ninguna app.`, "No aprender")) return;
       const r=await api().olvidar_aprendido(a.escribe, bloquear);
       if(r.error){ aviso(r.error,"mal"); return; }
       aviso(bloquear ? `No volveré a aprender «${a.escribe}».` : `Olvidado «${a.escribe}».`, "ok");
       await cargarDiccionario(true);
     });
   } else {
-    ap.innerHTML = vacio("Todavía no ha aprendido nada", "Cuando el pulido corrija el mismo término tres veces, aparece aquí.");
+    ap.innerHTML = vacio("Todavía no ha aprendido nada", esMac() ? "Cuando corrijas a mano la misma palabra dos veces, o el pulido la corrija tres, aparece aquí." : "Cuando el pulido corrija el mismo término tres veces, aparece aquí.");
   }
 }
 $("dDescartar").onclick = () => cargarDiccionario(true);
@@ -997,7 +999,7 @@ async function cargarEstadisticas(){
   const pct = ef.total ? Math.round(ef.pulidos_con_cambio/ef.total*100) : 0;
   $("efectividad").innerHTML = `
     <div class="linea"><span class="punto ac"></span><span><b>El pulido cambió algo en el ${pct} % de los dictados.</b> En el resto el texto ya venía limpio y se salta esa llamada.</span></div>
-    <div class="linea"><span class="punto ac"></span><span><b>${nf.format(ef.terminos_aprendidos)} términos aprendidos solos</b>, corregidos tres veces por el pulido.</span></div>
+    <div class="linea"><span class="punto ac"></span><span><b>${nf.format(ef.terminos_aprendidos)} términos aprendidos solos</b>, de correcciones que se repitieron.</span></div>
     <div class="linea"><span class="punto ac"></span><span><b>Dónde se va el tiempo:</b> soltar la tecla ${Math.round(et.cap||0)} ms · reconocer ${Math.round(et.asr)} ms · pulir ${Math.round(et.pul)} ms · codificar ${Math.round(et.cod)} ms · pegar ${Math.round(et.iny)} ms.</span></div>`;
 }
 cargas.estadisticas = cargarEstadisticas;
@@ -1024,16 +1026,21 @@ async function cargarAjustes(forzar=false){
   $("aHF").textContent = bonitoAtajo(s.atajo) + " + Espacio";
   $("aRepegar").textContent = s.repegar ? bonitoAtajo(s.repegar) : "desactivado";
   sw("swMusica", s.pausar_musica, marcarAj); sw("swOrbe", s.orbe, marcarAj); sw("swCmd", s.command_mode, marcarAj);
+  // Leer lo que corriges solo existe en Mac por ahora.
+  $("filaAprender").hidden = !esMac();
+  sw("swAprender", s.aprender_correcciones !== false, marcarAj);
   const mics = await api().microfonos();
   aMic.opciones([{v:"",t:micSistema()}, ...mics.map(m=>({v:m.nombre, t:`${m.nombre} · ${m.api}`}))]);
   aMic.poner((s.microfono||"").startsWith("(") ? "" : s.microfono);
 }
 $("aDescartar").onclick = () => cargarAjustes(true);
 $("aGuardarBtn").onclick = () => ocupado($("aGuardarBtn"), "Guardando…", async ()=>{
-  const r = await api().guardar_ajustes({
+  const cambios = {
     ptt: aAtajo.valor, device: aMic.valor, silence_ms: parseInt(aSilencio.valor,10),
     pause_playback: swOn("swMusica"), orb: swOn("swOrbe"), command_mode: swOn("swCmd"),
-  });
+  };
+  if(esMac()) cambios.aprender_correcciones = swOn("swAprender");
+  const r = await api().guardar_ajustes(cambios);
   if(r.error){ aviso(r.error,"mal"); return; }
   // Dilo vigila config.toml y los aplica sin reiniciarse; si no está
   // corriendo, los lee al arrancar.

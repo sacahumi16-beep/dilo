@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import threading
 import unicodedata
 
 # Muletillas: el pulido las borra siempre, y eso no es una corrección de
@@ -160,6 +161,14 @@ def diff_manual(antes: str, despues: str, max_pares: int = 20) -> list[tuple[str
     return pares[:max_pares]
 
 
+# Las correcciones hechas a mano maduran antes (ver learn/ediciones.py).
+MINIMO_MANUAL = 2
+
+# Promueven dos hilos: el del pulido y el vigilante de ediciones. Sin esto los
+# dos podían ver el mismo par maduro e insertar dos veces el mismo término.
+_PROMOVIENDO = threading.Lock()
+
+
 def promover(store, minimo: int = 3) -> list[tuple[str, str]]:
     """Convierte en términos del diccionario las correcciones ya maduras.
 
@@ -168,11 +177,20 @@ def promover(store, minimo: int = 3) -> list[tuple[str, str]]:
     """
     if store is None or store.error:
         return []
-    maduras = store.correcciones_maduras(minimo)
+    with _PROMOVIENDO:
+        conn = store._conn()
+        try:
+            return _promover(store, conn, minimo)
+        except Exception:
+            conn.rollback()
+            raise
+
+
+def _promover(store, conn, minimo: int) -> list[tuple[str, str]]:
+    maduras = store.correcciones_maduras(minimo, MINIMO_MANUAL)
     if not maduras:
         return []
 
-    conn = store._conn()
     promovidas: list[tuple[str, str]] = []
     for fila in maduras:
         oido, correcto = fila["oido"], fila["correcto"]
