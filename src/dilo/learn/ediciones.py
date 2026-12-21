@@ -34,9 +34,11 @@ from .corrections import (_PALABRA, _RELLENO, _parecidas, _plano,
                           _solo_flexion)
 
 # Cuánto se vigila cada dictado, y cada cuánto se relee: rápido al principio,
-# que es cuando se corrige (y en un chat se envía enseguida).
+# que es cuando se corrige. En un chat se corrige y se envía en un segundo:
+# una versión cuenta si se ve igual en dos lecturas, así que basta con que
+# la corrección dure un cuarto de segundo en pantalla antes del Enter.
 VIDA_S = 120.0
-RAPIDO_S = 0.5
+RAPIDO_S = 0.25
 RAPIDO_DURANTE_S = 20.0
 LENTO_S = 1.5
 # Cuándo se intenta la foto de «antes», contando desde que se pegó. La app

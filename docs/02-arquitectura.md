@@ -178,7 +178,7 @@ Tabla `terms(term, aliases[], scope, weight, enabled)`.
 Tabla `corrections(heard, correct, app, count, last_seen)`.
 - **Fuente A (lo que corriges a mano, `learn/ediciones.py`, solo Mac por ahora):** al
   pegar, se toma una foto del campo con foco (Accesibilidad, `mac/campo.py`) y se ubica
-  lo pegado. Durante 2 min se relee (cada 0,5 s al principio). Se compara con la última
+  lo pegado. Durante 2 min se relee (cada 0,25 s los primeros 20 s; al enviar un chat se cierra en el acto). Se compara con la última
   versión vista quieta (dos lecturas iguales), para que al enviar un chat no cuente una
   palabra a medio escribir. Solo valen cambios dentro de lo dictado, 1 a 1 (o 2–3 → 1,
   «open rauter» → «OpenRouter»), con parecido ≥ 0,5. Se descartan tildes, flexiones,
