@@ -69,6 +69,7 @@ class Overlay:
         self._origen: tuple[float, float] | None = None
         self._escala = 2.0
         self._fallo_cuadro = False
+        self._cuadros_visible = 0
 
     # --- API pública (hilo-segura) -----------------------------------------
 
@@ -126,7 +127,6 @@ class Overlay:
             p.setBackgroundColor_(AppKit.NSColor.clearColor())
             p.setHasShadow_(False)
             p.setIgnoresMouseEvents_(True)
-            p.setLevel_(AppKit.NSStatusWindowLevel)
             p.setCollectionBehavior_(
                 AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
                 | AppKit.NSWindowCollectionBehaviorStationary
@@ -134,6 +134,11 @@ class Overlay:
                 | AppKit.NSWindowCollectionBehaviorIgnoresCycle)
             p.setHidesOnDeactivate_(False)
             p.setFloatingPanel_(True)
+            # El nivel va DESPUÉS de setFloatingPanel_: ese método lo pisa con
+            # el nivel flotante (3), donde otras apps tienen ventanas propias
+            # y pueden tapar el orbe. Pasó el 20/12/2026: el panel quedaba en
+            # la capa 3 aunque aquí se pedía el de barra de estado.
+            p.setLevel_(AppKit.NSStatusWindowLevel)
             p.setReleasedWhenClosed_(False)
             p.setAnimationBehavior_(AppKit.NSWindowAnimationBehaviorNone)
 
@@ -188,10 +193,32 @@ class Overlay:
             if not self._mostrado:
                 self._panel.orderFrontRegardless()
                 self._mostrado = True
+                self._cuadros_visible = 0
+            self._cuadros_visible += 1
+            if self._cuadros_visible == 15:
+                self._diagnostico()
         except Exception as exc:
             if not self._fallo_cuadro:
                 self._fallo_cuadro = True
                 log.write(f"orbe: fallo dibujando: {type(exc).__name__}: {exc}")
+
+    def _diagnostico(self) -> None:
+        """Medio segundo después de mostrarlo: ¿lo ve de verdad la persona?
+
+        Mostrarlo no garantiza verlo: otra ventana encima, otro escritorio o
+        una pantalla apagada lo esconden sin ningún error. Esta línea deja
+        escrito cuál de esas fue, para no tener que adivinarlo después.
+        """
+        try:
+            p = self._panel
+            visto = bool(p.occlusionState() & AppKit.NSWindowOcclusionStateVisible)
+            if visto and p.isOnActiveSpace():
+                return
+            log.write(f"orbe: NO se ve ({self._state}) · nivel {p.level()} · "
+                      f"en el escritorio activo {bool(p.isOnActiveSpace())} · "
+                      f"tapado {not visto} · en pantalla {bool(p.isVisible())}")
+        except Exception as exc:
+            log.write(f"orbe: diagnóstico falló: {type(exc).__name__}: {exc}")
 
     def _recolocar(self) -> None:
         """Abajo al centro de la pantalla donde está el ratón."""
