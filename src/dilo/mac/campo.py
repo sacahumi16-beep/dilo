@@ -177,6 +177,11 @@ class LectorCampos:
                   "publique su texto para ver lo que corriges")
         return True
 
+    def preparar_frente(self) -> bool:
+        """`preparar` con la app del frente: se llama al empezar a grabar."""
+        pid = self._pid_al_frente()
+        return bool(pid) and pid != self._propio and self.preparar(pid)
+
     def restaurar(self) -> None:
         """Apaga lo que Dilo encendió. Con VoiceOver activo no se toca: lo
         necesita encendido."""

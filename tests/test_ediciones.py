@@ -64,6 +64,10 @@ class LectorFalso:
         self.preparadas.append(pid)
         return True
 
+    def preparar_frente(self):
+        self.preparadas.append("frente")
+        return True
+
     def restaurar(self):
         self.restaurado += 1
 
@@ -189,6 +193,13 @@ def main() -> int:
     v.olvidar_ultimo()
     v.procesar_cola()
     check("el modo comando lo suelta", not v._registros)
+
+    # Al empezar a grabar ya se le pide el texto a la app del frente.
+    v, lector, reloj = vigilante({0.0: "x"})
+    v.anticipar()
+    v.procesar_cola()
+    check("al empezar a grabar se prepara la app del frente",
+          lector.preparadas == ["frente"], str(lector.preparadas))
 
     # Apagado desde la ventana: no encola nada y suelta lo vigilado.
     v, lector, reloj = vigilante({0.0: "Algo jason"})

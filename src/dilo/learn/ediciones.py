@@ -298,6 +298,12 @@ class Vigilante:
         self._cola.put(("pegado", texto, app or "", self._reloj()))
         self._arrancar()
 
+    def anticipar(self) -> None:
+        """Empezó un dictado: que la app del frente vaya preparando su texto."""
+        if self.activo:
+            self._cola.put(("anticipar",))
+            self._arrancar()
+
     def olvidar_ultimo(self) -> None:
         """Lo último pegado se va a reescribir (modo comando): no se vigila."""
         self._cola.put(("olvidar",))
@@ -371,6 +377,10 @@ class Vigilante:
             _, texto, app, t = msg
             if self.activo:
                 self._pendientes.append(_Pendiente(texto, app, t))
+        elif msg[0] == "anticipar":
+            preparar = getattr(self._lector, "preparar_frente", None)
+            if preparar is not None:
+                preparar()
         elif msg[0] == "olvidar":
             if self._pendientes:
                 self._pendientes.pop()

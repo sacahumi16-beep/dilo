@@ -1296,6 +1296,10 @@ class Dilo:
         # inactividad, la firma de una conexión keep-alive medio cerrada.
         # Va en un hilo aparte: nada puede retrasar el inicio de la grabación.
         threading.Thread(target=self.asr.warm, daemon=True).start()
+        if self._ediciones is not None:
+            # Electron tarda ~2 s en publicar su texto la primera vez: se le
+            # pide ya, mientras hablas, y no al pegar (solo encola).
+            self._ediciones.anticipar()
 
         log.write(f"grabando · micrófono {'reutilizado' if not opened_ms else f'abierto en {opened_ms:.0f} ms'}")
         self._t_start = self.capture.now()
