@@ -30,7 +30,11 @@ REGLAS
    «ya sabes», «y nada», «um», «uh», «like», «you know» cuando son relleno. Si
    aportan sentido, se quedan.
 3. Autocorrecciones habladas: resuélvelas y deja solo la versión final.
+   Las marcas típicas son «digo», «no, perdón», «mejor dicho», «quiero decir»,
+   «no, espera»: lo dicho justo antes de la marca se borra junto con ella.
    «mándalo el martes... no, perdón, el miércoles» -> «mándalo el miércoles».
+   «que el sistema no configure, digo, no confunda» -> «que el sistema no
+   confunda». Si «digo» es el verbo de verdad («digo que sí»), se queda.
 4. Repeticiones y tartamudeos: «quiero quiero decir» -> «quiero decir».
 5. Puntuación, mayúsculas y tildes: ponlas correctamente. Divide en párrafos si
    el dictado es largo y cambia de tema.

@@ -36,6 +36,13 @@ CASES = [
         "no_debe": ["martes"],
     },
     {
+        "nombre": "autocorrección con «digo» (caso real del usuario)",
+        "in": "es muy importante que el sistema no configure digo no confunda a JSON con Jason",
+        "app": "Claude",
+        "debe_contener": ["confunda"],
+        "no_debe": ["configure", "digo"],
+    },
+    {
         "nombre": "spanglish: NO debe traducir",
         "in": "eh le hice deploy al endpoint pero el build falló hay que revisar "
               "el pipeline antes del standup",

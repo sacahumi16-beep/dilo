@@ -126,7 +126,10 @@ one two three four five six seven eight nine ten eleven twelve twenty thirty
 # dicho justo antes de la marca, que es lo que la persona se está retractando.
 _MARCAS = frozenset([("mejor", "dicho"), ("quiero", "decir"),
                      ("queria", "decir"), ("o", "mejor"), ("no", "espera")])
-_MARCA_SUELTA = frozenset(["perdon", "perdona"])
+# Marcas de una palabra, con cuántas palabras de antes se perdonan. «digo»
+# perdona menos: también es el verbo («digo que sí»), y ahí no se retracta
+# nada. «no configure, digo, no confunda» solo necesita dos.
+_MARCA_SUELTA = {"perdon": 8, "perdona": 8, "digo": 4}
 _VENTANA = 8   # palabras retractadas que se perdonan antes de la marca
 
 # Pronombres que se pegan al verbo. El pulido los une al conjugar («poder ver»
@@ -396,15 +399,15 @@ class Formatter:
 
         # Autocorrección hablada (regla 3): lo retractado se borra a propósito.
         for i, p in enumerate(pal_crudo):
-            tam = 0
+            tam, ventana = 0, _VENTANA
             if p in _MARCA_SUELTA:
-                tam = 1
+                tam, ventana = 1, _MARCA_SUELTA[p]
             elif i + 1 < len(pal_crudo) and (p, pal_crudo[i + 1]) in _MARCAS:
                 tam = 2
             if tam:
                 # La marca también desaparece, y con ella el «no» que suele
                 # precederla («el martes, no, perdón, el miércoles»).
-                exentas.update(pal_crudo[max(0, i - _VENTANA):i + tam])
+                exentas.update(pal_crudo[max(0, i - ventana):i + tam])
 
         for p in pal_crudo:
             if p in exentas or esta(p):

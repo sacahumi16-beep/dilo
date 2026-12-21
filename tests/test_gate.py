@@ -33,6 +33,7 @@ CASOS = [
     ("quiero quiero decir que el proyecto va bien.", True),
     # Autocorreccion hablada
     ("mándalo el martes, no perdón, el miércoles.", True),
+    ("que el sistema no configure, digo, no confunda.", True),
     # Puntuacion espanola
     ("Hola, cómo estás?", True),
     ("Qué barbaridad!", True),

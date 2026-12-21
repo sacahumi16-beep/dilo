@@ -31,7 +31,7 @@ _REPETIDA = re.compile(r"\b(\w+)\s+\1\b", re.IGNORECASE)
 # Marcas de autocorrección hablada.
 _CORRECCION = re.compile(
     r"\b(?:no,?\s+perd[oó]n|perd[oó]n,?\s+no|mejor\s+dicho|"
-    r"quiero\s+decir|es\s+decir|o\s+mejor)\b", re.IGNORECASE)
+    r"quiero\s+decir|es\s+decir|o\s+mejor|digo)\b", re.IGNORECASE)
 
 # Dictado de signos: "punto", "coma", "nueva línea" como instrucción.
 _SIGNOS = re.compile(r"\b(?:punto\s+y\s+aparte|nueva\s+l[ií]nea|"
