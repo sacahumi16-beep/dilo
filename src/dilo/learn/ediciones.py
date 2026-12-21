@@ -403,6 +403,11 @@ class Vigilante:
                     ahora + RAPIDO_S, visto=campo, estable=campo))
                 while len(self._registros) > MAX_REGISTROS:
                     self._cerrar(self._registros[0])
+                if (p.app, "ok") not in self._avisadas:
+                    # Una vez por app: la prueba de que ahí sí se lee el campo.
+                    self._avisadas.add((p.app, "ok"))
+                    log.write(f"ediciones: en {p.app or '?'} sí veo el campo; "
+                              "vigilo lo que corrijas")
                 return
             motivo = "no encontré lo pegado en el campo"
         else:
