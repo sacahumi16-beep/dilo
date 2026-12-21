@@ -109,6 +109,8 @@ Esc mientras graba     → cancelar
 | Firma **ad hoc, sin hardened runtime** | Sin cuenta de desarrollador. Con hardened runtime, macOS no dejaría cargar libpython ni los módulos de Python |
 | Enlazada a la libpython de la **versión menor** (`cpython-3.14-…`) | uv la mantiene al actualizar 3.14.x; la versión exacta rompería la app en la siguiente actualización |
 | Música: **solo Spotify y Música** | macOS no deja pausar lo que suena en el navegador desde otra app. Solo se reanuda lo que Dilo pausó |
+| Música: **pausa con margen** | Un dictado cancelado al instante (⌥2, un toque) no toca la música. Y entre pausar y reanudar pasan al menos 0,8 s: Spotify ignora un «sigue» mientras aplica la pausa, y en la primera prueba en vivo se quedó parada |
+| Un **aviso del sistema** al frente no se queda con el dictado | «Dilo quiere controlar Spotify» sale justo al empezar el primer dictado con música y se pone al frente. Como app activa cuenta la de detrás (`app_detras`), y el pegado espera hasta 20 s a que lo contestes; si sigue ahí, el texto queda en el portapapeles |
 | Sin llave, Dilo.app **abre la ventana** | No hay consola donde pedirla. Al conectarla, la ventana arranca el dictado |
 
 ### Estado

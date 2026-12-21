@@ -750,6 +750,8 @@ class Dilo:
             if self._handsfree:
                 return
             if ev.held_s * 1000 < self.cfg.hotkeys.min_hold_ms:
+                log.write(f"cancelado: toque de {ev.held_s * 1000:.0f} ms, "
+                          "muy corto para dictar")
                 self._cancel(quiet=True)
                 return
             self._finish()
@@ -759,6 +761,7 @@ class Dilo:
             else:
                 self._arrancar_manos_libres()
         elif ev.kind is Event.ABORT:
+            log.write("cancelado: Esc")
             if self._handsfree:
                 # Cancelación explícita del usuario: aquí SÍ se descarta.
                 self._parar_manos_libres(vaciar=False)
@@ -768,6 +771,7 @@ class Dilo:
             # la @). Ni se transcribe ni suena. En manos libres no aplica: ahí
             # puedes escribir con Option sin cortar el dictado.
             if not self._handsfree:
+                log.write("cancelado: el atajo iba con otra tecla (como ⌥2)")
                 self._cancel(quiet=True)
 
     # --- manos libres -------------------------------------------------------

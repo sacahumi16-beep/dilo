@@ -52,6 +52,8 @@ SOLO_WINDOWS = {
 }
 SOLO_MAC = [
     ("test_teclado_mac.py", "atajo de macOS (event tap, simulado)", False),
+    ("test_avisos_mac.py", "avisos del sistema al frente (pegado simulado)", False),
+    ("test_medios_mac.py", "pausar la música sin dejarla parada (Spotify falso)", False),
 ]
 if sys.platform == "darwin":
     TESTS = SOLO_MAC + [t for t in TESTS if t[0] not in SOLO_WINDOWS]

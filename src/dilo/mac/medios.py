@@ -31,6 +31,7 @@ from .. import log
 REPRODUCTORES = (("Spotify", "com.spotify.client"), ("Música", "com.apple.Music"))
 
 _NEGADO = "-1743"      # errAEEventNotPermitted: la persona dijo que no
+_NADA = object()       # la cola no trajo nada en el plazo
 
 
 def available() -> bool:
@@ -66,6 +67,15 @@ class MediaController:
         self._hilo: threading.Thread | None = None
         self._negados: set[str] = set()
         self._pausados: list[tuple[str, str]] = []
+        # Un dictado que se corta al instante (⌥2 para la @, un toque sin
+        # querer) manda pausar y reanudar casi a la vez: si «reanudar» llega
+        # dentro de este plazo, la música ni se toca.
+        self.espera_pausa_s = 0.2
+        # Spotify tarda en dar por hecha una pausa. Si se le pide seguir justo
+        # después, todavía no está en pausa, no hace caso y la música se queda
+        # parada. Pasó en la primera prueba en vivo, con ⌥2.
+        self.margen_reanudar_s = 0.8
+        self._t_pausa = 0.0
 
     # --- ciclo de vida ------------------------------------------------------
 
@@ -109,10 +119,29 @@ class MediaController:
     # --- el hilo de la cola ----------------------------------------------------
 
     def _trabajar(self) -> None:
+        pendiente = _NADA
         while True:
-            orden = self._cola.get()
+            if pendiente is _NADA:
+                orden = self._cola.get()
+            else:
+                orden, pendiente = pendiente, _NADA
             if orden is None:
                 return
+            if orden == "pausar":
+                try:
+                    siguiente = self._cola.get(timeout=self.espera_pausa_s)
+                except queue.Empty:
+                    siguiente = _NADA
+                if siguiente is None:       # se está cerrando: no se pausa
+                    return
+                if siguiente == "reanudar":
+                    # Esta pausa sobra. Pero si sigue pausado algo de una
+                    # pausa anterior (el atajo y luego manos libres), ese
+                    # «reanudar» le toca a ella y no se puede perder.
+                    if self._pausados:
+                        pendiente = "reanudar"
+                    continue
+                pendiente = siguiente
             try:
                 if orden == "pausar":
                     self._pausar()
@@ -139,6 +168,7 @@ class MediaController:
             ])
             if salida == "pausado":
                 self._pausados.append((nombre, ident))
+                self._t_pausa = time.monotonic()
             elif _NEGADO in err:
                 self._negados.add(ident)
                 log.write(f"media: macOS no deja a Dilo controlar {nombre} "
@@ -152,6 +182,11 @@ class MediaController:
     def _reanudar(self) -> None:
         pausados, self._pausados = self._pausados, []
         self.paused_apps = []
+        if not pausados:
+            return
+        espera = self._t_pausa + self.margen_reanudar_s - time.monotonic()
+        if espera > 0:
+            time.sleep(espera)
         for nombre, ident in pausados:
             if not _corriendo(ident):
                 continue

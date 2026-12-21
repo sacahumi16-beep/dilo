@@ -37,6 +37,8 @@ class TextInjector:
         # no hace falta: ⌘V pega en todas partes.
         self.shift_paste: set[str] = set()
         self._avisado = False
+        # Cuánto se espera a que contestes un aviso del sistema antes de pegar.
+        self.plazo_aviso_s = 20.0
 
     def reemplazar(self, borrar: int, texto: str) -> bool:
         """Borra los últimos `borrar` caracteres y escribe `texto` en su lugar.
@@ -46,6 +48,8 @@ class TextInjector:
         deja a la persona sin su bloque.
         """
         if borrar > 0 and self._permitido(texto):
+            if not self._frente_libre(texto):
+                return False
             sistema.borrar_atras(borrar)
             time.sleep(0.05)
         return self.inject(texto)
@@ -54,6 +58,8 @@ class TextInjector:
         if not text:
             return False
         if not self._permitido(text):
+            return False
+        if not self._frente_libre(text):
             return False
         if self.method == "sendinput":
             sistema.escribir(text)
@@ -71,6 +77,27 @@ class TextInjector:
             self._avisado = True
             log.write("pegar: falta el permiso de Accesibilidad; dejo el texto "
                       "en el portapapeles para pegarlo con ⌘V")
+        return False
+
+    def _frente_libre(self, text: str) -> bool:
+        """Con un aviso del sistema al frente («Dilo quiere controlar
+        Spotify»), el ⌘V se lo llevaría el aviso y el texto no se vería en
+        ningún sitio. Se espera a que lo contestes: entonces el foco vuelve
+        solo a la app donde estabas, y ahí se pega. Si el aviso sigue ahí al
+        cabo del plazo, el texto queda en el portapapeles (y en ⌥⇧V)."""
+        if not sistema.aviso_al_frente():
+            return True
+        log.write("pegar: hay un aviso del sistema al frente; espero a que lo contestes")
+        fin = time.monotonic() + self.plazo_aviso_s
+        while time.monotonic() < fin:
+            time.sleep(0.1)
+            if not sistema.aviso_al_frente():
+                # Lo que tarda la app de detrás en recuperar el foco.
+                time.sleep(0.2)
+                return True
+        sistema.poner_texto(text, transitorio=False)
+        log.write("pegar: el aviso sigue al frente; dejo el texto en el "
+                  "portapapeles para pegarlo con ⌘V")
         return False
 
     def _paste(self, text: str) -> bool:

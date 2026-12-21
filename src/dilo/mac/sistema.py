@@ -58,11 +58,64 @@ _OCULTO = "org.nspasteboard.ConcealedType"
 
 # --- app activa ----------------------------------------------------------------
 
+# Apps del sistema que se ponen al frente un momento para pedir algo (un
+# permiso, una contraseña) y se van al contestarles. Nadie dicta ahí. La que
+# más se ve: «Dilo quiere controlar Spotify», que sale justo al empezar el
+# primer dictado con música sonando.
+_AVISOS = frozenset({
+    "com.apple.UserNotificationCenter",   # permisos de privacidad
+    "com.apple.coreservices.uiagent",     # «¿abrir una app descargada?»
+    "com.apple.SecurityAgent",            # contraseña del Mac, llavero
+})
+
+
+def _es_aviso(app) -> bool:
+    return str(app.bundleIdentifier() or "") in _AVISOS
+
+
+def aviso_al_frente() -> bool:
+    """¿Hay un aviso del sistema al frente? Un ⌘V ahora le llegaría a él."""
+    try:
+        app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+        return app is not None and _es_aviso(app)
+    except Exception:
+        return False
+
+
+def app_detras(pid_aviso: int, ventanas=None):
+    """La app de la ventana normal más al frente, sin contar la del aviso.
+
+    Es donde estabas escribiendo, y adonde vuelve el foco al contestar el
+    aviso. Las ventanas llegan de delante hacia atrás, y su dueño se ve sin
+    ningún permiso (el título no, pero aquí no hace falta).
+    """
+    if ventanas is None:
+        try:
+            ventanas = Quartz.CGWindowListCopyWindowInfo(
+                Quartz.kCGWindowListOptionOnScreenOnly
+                | Quartz.kCGWindowListExcludeDesktopElements,
+                Quartz.kCGNullWindowID) or ()
+        except Exception:
+            return None
+    for v in ventanas:
+        if v.get(Quartz.kCGWindowLayer) != 0:
+            continue
+        pid = int(v.get(Quartz.kCGWindowOwnerPID) or 0)
+        if not pid or pid == pid_aviso:
+            continue
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if (app is not None and app.activationPolicy()
+                == AppKit.NSApplicationActivationPolicyRegular):
+            return app
+    return None
+
+
 def app_activa() -> tuple[str, str]:
     """(nombre, título de la ventana) de la app en primer plano. Nunca lanza.
 
     El nombre es el que se ve en el Dock («Slack», «Code», «Terminal»): es lo
     que aparece en el historial y lo que reconoce el mapa de estilos por app.
+    Con un aviso del sistema al frente cuenta la app de detrás (`app_detras`).
     """
     try:
         app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
@@ -70,6 +123,11 @@ def app_activa() -> tuple[str, str]:
         return "", ""
     if app is None:
         return "", ""
+    if _es_aviso(app):
+        try:
+            app = app_detras(int(app.processIdentifier())) or app
+        except Exception:
+            pass
     nombre = str(app.localizedName() or "")
     if not nombre:
         ident = str(app.bundleIdentifier() or "")
