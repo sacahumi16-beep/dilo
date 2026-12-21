@@ -70,6 +70,7 @@ class Overlay:
         self._escala = 2.0
         self._fallo_cuadro = False
         self._cuadros_visible = 0
+        self._rehecho = False
 
     # --- API pública (hilo-segura) -----------------------------------------
 
@@ -118,42 +119,45 @@ class Overlay:
 
     def _crear(self) -> None:
         try:
-            marco = ((0, 0), (SIZE_PX, SIZE_PX))
-            estilo = (AppKit.NSWindowStyleMaskBorderless
-                      | AppKit.NSWindowStyleMaskNonactivatingPanel)
-            p = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
-                marco, estilo, AppKit.NSBackingStoreBuffered, False)
-            p.setOpaque_(False)
-            p.setBackgroundColor_(AppKit.NSColor.clearColor())
-            p.setHasShadow_(False)
-            p.setIgnoresMouseEvents_(True)
-            p.setCollectionBehavior_(
-                AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
-                | AppKit.NSWindowCollectionBehaviorStationary
-                | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
-                | AppKit.NSWindowCollectionBehaviorIgnoresCycle)
-            p.setHidesOnDeactivate_(False)
-            p.setFloatingPanel_(True)
-            # El nivel va DESPUÉS de setFloatingPanel_: ese método lo pisa con
-            # el nivel flotante (3), donde otras apps tienen ventanas propias
-            # y pueden tapar el orbe. Pasó el 20/12/2026: el panel quedaba en
-            # la capa 3 aunque aquí se pedía el de barra de estado.
-            p.setLevel_(AppKit.NSStatusWindowLevel)
-            p.setReleasedWhenClosed_(False)
-            p.setAnimationBehavior_(AppKit.NSWindowAnimationBehaviorNone)
-
-            vista = AppKit.NSView.alloc().initWithFrame_(marco)
-            vista.setWantsLayer_(True)
-            capa = vista.layer()
-            capa.setContentsGravity_(Quartz.kCAGravityResize)
-            p.setContentView_(vista)
-
-            self._panel, self._capa = p, capa
+            self._montar_panel()
             self._espacio = Quartz.CGColorSpaceCreateWithName(Quartz.kCGColorSpaceSRGB)
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
         finally:
             self._ready.set()
+
+    def _montar_panel(self) -> None:
+        marco = ((0, 0), (SIZE_PX, SIZE_PX))
+        estilo = (AppKit.NSWindowStyleMaskBorderless
+                  | AppKit.NSWindowStyleMaskNonactivatingPanel)
+        p = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            marco, estilo, AppKit.NSBackingStoreBuffered, False)
+        p.setOpaque_(False)
+        p.setBackgroundColor_(AppKit.NSColor.clearColor())
+        p.setHasShadow_(False)
+        p.setIgnoresMouseEvents_(True)
+        p.setCollectionBehavior_(
+            AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+            | AppKit.NSWindowCollectionBehaviorStationary
+            | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+            | AppKit.NSWindowCollectionBehaviorIgnoresCycle)
+        p.setHidesOnDeactivate_(False)
+        p.setFloatingPanel_(True)
+        # El nivel va DESPUÉS de setFloatingPanel_: ese método lo pisa con
+        # el nivel flotante (3), donde otras apps tienen ventanas propias
+        # y pueden tapar el orbe. Pasó el 20/12/2026: el panel quedaba en
+        # la capa 3 aunque aquí se pedía el de barra de estado.
+        p.setLevel_(AppKit.NSStatusWindowLevel)
+        p.setReleasedWhenClosed_(False)
+        p.setAnimationBehavior_(AppKit.NSWindowAnimationBehaviorNone)
+
+        vista = AppKit.NSView.alloc().initWithFrame_(marco)
+        vista.setWantsLayer_(True)
+        capa = vista.layer()
+        capa.setContentsGravity_(Quartz.kCAGravityResize)
+        p.setContentView_(vista)
+
+        self._panel, self._capa = p, capa
 
     def _despertar(self) -> None:
         """Arranca el temporizador si hace falta (oculto no corre ninguno)."""
@@ -194,6 +198,9 @@ class Overlay:
                 self._panel.orderFrontRegardless()
                 self._mostrado = True
                 self._cuadros_visible = 0
+                self._rehecho = False
+                if not self._panel.isOnActiveSpace():
+                    self._rehacer("al mostrarlo")
             self._cuadros_visible += 1
             if self._cuadros_visible == 15:
                 self._diagnostico()
@@ -214,11 +221,43 @@ class Overlay:
             visto = bool(p.occlusionState() & AppKit.NSWindowOcclusionStateVisible)
             if visto and p.isOnActiveSpace():
                 return
+            if not p.isOnActiveSpace() and not self._rehecho:
+                self._rehacer("medio segundo después")
+                return
             log.write(f"orbe: NO se ve ({self._state}) · nivel {p.level()} · "
                       f"en el escritorio activo {bool(p.isOnActiveSpace())} · "
                       f"tapado {not visto} · en pantalla {bool(p.isVisible())}")
         except Exception as exc:
             log.write(f"orbe: diagnóstico falló: {type(exc).__name__}: {exc}")
+
+    def _rehacer(self, cuando: str) -> None:
+        """El panel quedó en otro escritorio de macOS: se hace uno nuevo aquí.
+
+        Está marcado para aparecer en todos los escritorios, y aun así el
+        20/12/2026 el registro lo pilló dos veces fuera del activo («la bolita
+        a veces se desaparece entre ventanas»). Una ventana recién creada nace
+        en el escritorio activo, así que rehacerla no depende de saber por qué
+        macOS la dejó atrás. Una sola vez por aparición.
+        """
+        self._rehecho = True
+        viejo = self._panel
+        try:
+            self._montar_panel()
+            self._origen = None
+            self._recolocar()
+            self._dibujar()
+            self._panel.orderFrontRegardless()
+            log.write(f"orbe: estaba en otro escritorio ({cuando}); lo rehice "
+                      f"aquí · ahora en el activo {bool(self._panel.isOnActiveSpace())}")
+        except Exception as exc:
+            self._panel = viejo
+            log.write(f"orbe: no pude rehacerlo: {type(exc).__name__}: {exc}")
+            return
+        try:
+            viejo.orderOut_(None)
+            viejo.close()
+        except Exception:
+            pass
 
     def _recolocar(self) -> None:
         """Abajo al centro de la pantalla donde está el ratón."""
