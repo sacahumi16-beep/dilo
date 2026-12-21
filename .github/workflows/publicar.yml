@@ -1,0 +1,111 @@
+# Construye Dilo para Windows y macOS y deja un BORRADOR de release con los dos.
+#
+# Se dispara al subir una etiqueta de versión:
+#
+#     git tag v1.1.0 && git push origin v1.1.0
+#
+# o a mano desde la pestaña Actions (sin etiqueta: solo construye y deja los
+# archivos en la ejecución, sin release).
+#
+# El release queda en BORRADOR a propósito: nadie lo ve hasta que alguien
+# descarga los instaladores, los prueba en un Windows y en un Mac, y pulsa
+# «Publish». Publicar algo roto le rompe Dilo a quien ya lo usa.
+#
+# Cada instalador se construye en su sistema: PyInstaller no compila de un
+# sistema a otro. Ninguno va firmado (ver el texto del release).
+
+name: Publicar versión
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      numero: ${{ steps.v.outputs.numero }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Versión de pyproject.toml
+        run: |
+          numero=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          echo "numero=$numero" >> "$GITHUB_OUTPUT"
+          # Una etiqueta que no coincide con pyproject.toml publicaría un
+          # instalador que dice una versión y es otra.
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$numero" ]]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con pyproject.toml ($numero)"
+            exit 1
+          fi
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Dependencias
+        run: python -m pip install . pyinstaller
+      - name: Programa (PyInstaller)
+        run: pyinstaller Dilo.spec --noconfirm --distpath empaquetar/dist --workpath empaquetar/build
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMiVersion=${{ needs.version.outputs.numero }}" empaquetar\instalador.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: empaquetar/dist/Dilo-Setup-*.exe
+          if-no-files-found: error
+
+  mac:
+    needs: version
+    # Apple Silicon. Los Mac con Intel no están cubiertos.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Dependencias
+        run: python -m pip install . pyinstaller
+      - name: App y .dmg
+        run: PYTHON=python empaquetar/mac/hacer_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: empaquetar/dist/Dilo-*-mac.dmg
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [version, windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: salida
+          merge-multiple: true
+      - name: Borrador del release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd salida
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+          gh release create "$GITHUB_REF_NAME" salida/* \
+            --draft \
+            --title "Dilo ${{ needs.version.outputs.numero }}" \
+            --notes-file empaquetar/notas-release.md

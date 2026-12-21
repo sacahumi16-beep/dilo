@@ -44,6 +44,19 @@ en pausa. Se apaga con `media.pause_playback = false`.
 
 ---
 
+## Descargar
+
+Los instaladores están en [Releases](https://github.com/sacahumi16-beep/dilo/releases/latest):
+**`Dilo-Setup-….exe`** para Windows y **`Dilo-…-mac.dmg`** para Mac con Apple
+Silicon (macOS 13 o más nuevo). Ninguno está firmado, así que la primera vez
+Windows y macOS piden confirmar que quieres abrirlo; el release explica cómo,
+paso a paso. Lo único que hace falta aparte es una clave de
+[OpenRouter](https://openrouter.ai/keys).
+
+Lo de abajo es para quien quiera correrlo desde el código.
+
+---
+
 ## Instalación
 
 ```bash
@@ -204,7 +217,7 @@ Para el instalador hace falta [Inno Setup](https://jrsoftware.org/isinfo.php):
 ISCC.exe empaquetar\instalador.iss
 ```
 
-Genera `empaquetar/dist/Dilo-Setup-1.0.0.exe`: instala por usuario (sin pedir
+Genera `empaquetar/dist/Dilo-Setup-<versión>.exe`: instala por usuario (sin pedir
 administrador), crea los accesos directos y el desinstalador, y ofrece arrancar
 con Windows. Desinstalar **no** borra `%APPDATA%\Dilo` — tu diccionario y tu
 historial son tuyos, no del instalador. El icono se regenera con
@@ -214,6 +227,34 @@ El instalador no está firmado, así que SmartScreen mostrará «aplicación no
 reconocida» la primera vez: «Más información → Ejecutar de todas formas». Un
 certificado de firma cuesta $120–400/año y no tiene sentido hasta que haya
 usuarios de verdad.
+
+### En Mac
+
+La app que se descarga trae su propio Python; la construye
+`empaquetar/mac/hacer_dmg.sh` con `DiloMac.spec` y deja
+`empaquetar/dist/Dilo-<versión>-mac.dmg`. Hace falta PyInstaller en el Python
+con que se llame (`PYTHON=… empaquetar/mac/hacer_dmg.sh`). Va firmada «ad hoc»,
+sin cuenta de Apple Developer. No confundir con `empaquetar/mac/construir.sh`,
+que hace el lanzador de desarrollo. Empaquetado, los datos viven en
+`~/Library/Application Support/Dilo`.
+
+### Publicar una versión
+
+GitHub Actions construye los dos instaladores, cada uno en su sistema
+(`.github/workflows/publicar.yml`). Se sube la versión en `pyproject.toml`, se
+hace commit y se etiqueta:
+
+```bash
+git tag v1.1.0
+```
+
+```bash
+git push origin v1.1.0
+```
+
+Queda un **borrador** de release con el `.exe`, el `.dmg` y sus huellas SHA256.
+Nadie lo ve hasta que se prueban los instaladores y se pulsa «Publish». El
+texto del release sale de `empaquetar/notas-release.md`.
 
 ---
 

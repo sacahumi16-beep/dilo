@@ -19,7 +19,11 @@
 ; * CloseApplications=yes — si Dilo está corriendo al actualizar, Windows lo
 ;   cierra en vez de fallar con "archivo en uso".
 
-#define MiVersion "1.0.0"   ; mantener en sincronía con pyproject.toml
+; GitHub Actions la pasa con /DMiVersion=x.y.z, sacada de pyproject.toml.
+; A mano, sin /D, vale la de aquí: mantenerla en sincronía.
+#ifndef MiVersion
+  #define MiVersion "1.1.0"
+#endif
 
 [Setup]
 AppId={{A7D3C9E1-4B2F-4E8A-9D61-0C5B7F2A9E44}

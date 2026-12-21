@@ -1,6 +1,6 @@
 [project]
 name = "dilo"
-version = "1.0.0"
+version = "1.1.0"
 description = "Dictado por voz para Windows y macOS con ASR y pulido LLM vía OpenRouter"
 requires-python = ">=3.12"
 dependencies = [
