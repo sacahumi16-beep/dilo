@@ -77,6 +77,11 @@ class TranscripcionPorTrozos:
         self._segundos: list[float] = []
         self._inicio_trozo: int | None = None
         self._resto: np.ndarray | None = None
+        # Para el registro: dónde vio pausas (s desde el inicio) y el piso
+        # de ruido. Sin esto, «no cortó» no se puede distinguir de «no hubo
+        # pausas».
+        self._pausas: list[float] = []
+        self._piso: float | None = None
         self._parar = threading.Event()
         self._hilo = threading.Thread(target=self._bucle, name="dilo-trozos",
                                       daemon=True)
@@ -98,27 +103,42 @@ class TranscripcionPorTrozos:
             return
         self._inicio_trozo = inicio
 
-        vad = EnergyVAD(sample_rate=sr, frame_ms=self.frame_ms,
+        # El detector mira el audio ya bajado a la tasa del ASR (16 kHz), no
+        # el crudo del micrófono (48 kHz). Es lo que se midió sobre dictados
+        # reales, y en vivo hace falta: a 48 kHz el siseo agudo de la sala
+        # pasa el rescate de fricativas por cruces por cero y las pausas
+        # parecen voz. El 21/12/2026, en vivo, el primer corte de un dictado
+        # de 22 s llegó a los 21,8 s; el mismo detector a 16 kHz veía pausas
+        # cada pocos segundos en otro dictado de la misma persona.
+        factor = max(1, int(getattr(self.capture, "factor", 1)))
+        vad = EnergyVAD(sample_rate=self.sample_rate, frame_ms=self.frame_ms,
                         silence_ms=self.pausa_ms)
-        tam = vad.frame
-        media_pausa = int(sr * self.pausa_ms / 2000)
+        trama_nativa = vad.frame * factor
+        bloque = trama_nativa * 5                 # 100 ms: el filtro de bajar
+        media_pausa = int(sr * self.pausa_ms / 2000)  # de tasa necesita margen
         cursor = inicio
         while not self._parar.is_set():
-            if self.capture.total_samples - cursor < tam:
+            if self.capture.total_samples - cursor < bloque:
                 time.sleep(self.frame_ms / 2000.0)
                 continue
-            trama = self.capture.read_range(cursor, cursor + tam, decimar=False)
-            if trama.size < tam:
+            audio = self.capture.read_range(cursor, cursor + bloque)
+            if audio.size < vad.frame * 5:
                 time.sleep(self.frame_ms / 2000.0)
                 continue
-            cursor += tam
-            # "fin" llega tras `pausa_ms` de silencio: el corte va a la mitad,
-            # con silencio a los dos lados.
-            if vad.feed(trama) == "fin":
-                corte = cursor - media_pausa
+            for j in range(5):
+                trama = audio[j * vad.frame:(j + 1) * vad.frame]
+                fin_trama = cursor + (j + 1) * trama_nativa
+                # "fin" llega tras `pausa_ms` de silencio: el corte va a la
+                # mitad, con silencio a los dos lados.
+                if vad.feed(trama) != "fin":
+                    continue
+                corte = fin_trama - media_pausa
+                self._pausas.append((corte - inicio) / sr)
                 if (corte - self._inicio_trozo) / sr >= self.min_trozo_s:
                     self._enviar(self._inicio_trozo, corte)
                     self._inicio_trozo = corte
+            cursor += bloque
+            self._piso = vad.piso_dbfs
 
     def _enviar(self, inicio: int, fin: int) -> None:
         muestras = self.capture.read_range(inicio, fin)
@@ -151,6 +171,15 @@ class TranscripcionPorTrozos:
         self._hilo.join(timeout=1.0)
         if self._futuros and self._inicio_trozo is not None:
             self._resto = self.capture.read_range(self._inicio_trozo, fin)
+        elif self._inicio_trozo is not None:
+            dur = (fin - self._inicio_trozo) / self.capture.native_rate
+            if dur >= 2 * self.min_trozo_s:
+                log.write(f"trozos: ningún corte en {dur:.1f} s · {self._diagnostico()}")
+
+    def _diagnostico(self) -> str:
+        pausas = ", ".join(f"{p:.1f}" for p in self._pausas[:12]) or "ninguna"
+        piso = f"{self._piso:.0f} dBFS" if self._piso is not None else "?"
+        return f"pausas vistas en {pausas} s · piso {piso}"
 
     def resultado(self) -> Transcript | None:
         """El texto de todo el dictado, o None si no hubo ningún corte (y
@@ -173,7 +202,8 @@ class TranscripcionPorTrozos:
         log.write(f"trozos: {len(self._futuros)} transcritos mientras hablabas "
                   f"({', '.join(f'{s:.1f}' for s in self._segundos)} s) · al soltar "
                   f"quedaban {resto_s:.1f} s · esperé "
-                  f"{(time.perf_counter() - espera_previos) * 1000:.0f} ms a los anteriores")
+                  f"{(time.perf_counter() - espera_previos) * 1000:.0f} ms a los anteriores"
+                  f" · {self._diagnostico()}")
         return Transcript(
             text=" ".join(p.text.strip() for p in hechas),
             model=hechas[-1].model if hechas else "",
