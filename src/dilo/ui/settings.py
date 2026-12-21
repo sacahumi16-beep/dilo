@@ -12,7 +12,10 @@ La comunicación con el Dilo que está corriendo es por ARCHIVOS, no por sockets
 abrir un puerto —aunque sea en 127.0.0.1— dispara el aviso del cortafuegos de
 Windows en el primer arranque, y eso en un producto es una primera impresión
 horrible. Dilo vigila la fecha de modificación de config.toml y
-diccionario.toml y los recarga solo.
+diccionario.toml cada dos segundos: el diccionario lo recarga entero, y de
+config.toml aplica sin reiniciarse los ajustes de esta ventana (tecla,
+micrófono, pausa, orbe, música y modo comando). El resto de config.toml, y la
+llave en .env, se aplican al reiniciar Dilo.
 
 Python y JavaScript hablan por el puente `js_api` de pywebview: llamadas
 directas, sin HTTP de por medio.
@@ -21,9 +24,9 @@ directas, sin HTTP de por medio.
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 import sys
+import time
 import tomllib
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -140,7 +143,11 @@ class Api:
     # --- ajustes ------------------------------------------------------------
 
     def guardar_ajustes(self, cambios: dict) -> dict:
-        """Escribe en config.toml. Dilo lo recarga solo al detectar el cambio.
+        """Escribe en config.toml. El Dilo que está corriendo vigila el
+        archivo y aplica estos ajustes sin reiniciarse, en un par de segundos
+        (`Dilo._aplicar_ajustes`); la tecla y el micrófono, en cuanto no haya
+        un dictado en curso. Devuelve `corriendo` para que la ventana diga
+        cuál de las dos cosas pasa: se aplican ya, o al arrancar Dilo.
 
         Se edita el TOML preservando comentarios en vez de regenerarlo: el
         archivo está lleno de explicaciones de por qué cada valor es el que es,
@@ -148,21 +155,21 @@ class Api:
         """
         try:
             destino = project_root() / "config.toml"
-            if not destino.exists():
-                shutil.copy(project_root() / "config.example.toml", destino)
+            if destino.exists():
+                texto = destino.read_text(encoding="utf-8")
+            else:
+                texto = (project_root() / "config.example.toml").read_text(
+                    encoding="utf-8")
                 if plataforma.ES_MAC:
                     # La plantilla trae el atajo de Windows (Ctrl derecho), que
                     # un MacBook no tiene: el config.toml nuevo nace con el de Mac.
-                    destino.write_text(_sustituir_clave(
-                        destino.read_text(encoding="utf-8"), "ptt",
-                        PTT_POR_DEFECTO), encoding="utf-8")
+                    texto = _sustituir_clave(texto, "ptt", PTT_POR_DEFECTO)
 
-            texto = destino.read_text(encoding="utf-8")
             for clave, valor in cambios.items():
                 texto = _sustituir_clave(texto, clave, valor)
             tomllib.loads(texto)          # no guardar algo que no parsea
-            destino.write_text(texto, encoding="utf-8")
-            return {"ok": True}
+            _escribir_de_golpe(destino, texto)
+            return {"ok": True, "corriendo": self._dilo_corriendo()[0]}
         except Exception as exc:
             return {"error": f"{type(exc).__name__}: {exc}"}
 
@@ -702,6 +709,24 @@ class Api:
 
 
 _ASIGNACION = None
+
+
+def _escribir_de_golpe(destino: Path, texto: str) -> None:
+    """Escribe el archivo entero de una vez: primero al lado y después se
+    cambia por el bueno. Dilo, que lo vigila, lee el viejo o el nuevo, nunca
+    uno a medio escribir (que leería como «todo por defecto»)."""
+    tmp = destino.with_name(destino.name + ".tmp")
+    tmp.write_text(texto, encoding="utf-8")
+    for intento in range(5):
+        try:
+            tmp.replace(destino)
+            return
+        except PermissionError:
+            # Windows no deja reemplazar un archivo que otro proceso tiene
+            # abierto, y Dilo lo abre un instante cada vez que lo relee.
+            if intento == 4:
+                raise
+            time.sleep(0.05)
 
 
 def _sustituir_clave(texto: str, clave: str, valor) -> str:

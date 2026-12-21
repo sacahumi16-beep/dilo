@@ -362,7 +362,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div class="lista" id="aAtajo"></div></div>
     <div class="fila"><div class="et"><b>Manos libres</b><span>La misma tecla + Espacio. Cada frase se escribe al hacer una pausa.</span></div>
       <kbd id="aHF"></kbd></div>
-    <div class="fila"><div class="et"><b>Pegar de nuevo el último dictado</b><span>En cualquier app, donde esté el cursor. Se cambia en config.toml.</span></div>
+    <div class="fila"><div class="et"><b>Pegar de nuevo el último dictado</b><span>En cualquier app, donde esté el cursor. Se cambia en config.toml y se aplica al reiniciar Dilo.</span></div>
       <kbd id="aRepegar"></kbd></div>
     <div class="fila"><div class="et"><b>Pausa que cierra una frase</b><span>En manos libres. Menos de 0,9 s parte frases por la mitad.</span></div>
       <div class="lista" id="aSilencio"></div></div>
@@ -1035,7 +1035,10 @@ $("aGuardarBtn").onclick = () => ocupado($("aGuardarBtn"), "Guardando…", async
     pause_playback: swOn("swMusica"), orb: swOn("swOrbe"), command_mode: swOn("swCmd"),
   });
   if(r.error){ aviso(r.error,"mal"); return; }
-  aviso("Ajustes guardados. Dilo los aplica solo.","ok");
+  // Dilo vigila config.toml y los aplica sin reiniciarse; si no está
+  // corriendo, los lee al arrancar.
+  aviso(r.corriendo ? "Ajustes guardados. Dilo los aplica en unos segundos, sin reiniciar."
+                    : "Ajustes guardados. Dilo los usará al arrancar.","ok");
   await cargarAjustes(true);
 });
 $("aCarpeta").onclick = () => api().abrir_carpeta();

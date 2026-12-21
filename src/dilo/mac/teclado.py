@@ -193,7 +193,12 @@ class _Tap:
 
     def desuscribir(self, fn: Oyente) -> None:
         with self._candado:
-            self._oyentes = tuple(f for f in self._oyentes if f is not fn)
+            # `!=` y no `is not`: `objeto._handle` crea un método ligado nuevo
+            # en cada acceso, así que por identidad nunca coincidía y nadie
+            # se desuscribía. Por igualdad, coincide el mismo método del mismo
+            # objeto. Importa al cambiar de tecla: el detector viejo se iría
+            # sin soltar el tap y seguiría tragándose teclas.
+            self._oyentes = tuple(f for f in self._oyentes if f != fn)
             if self._oyentes or self._hilo is None:
                 return
             hilo, self._hilo = self._hilo, None
@@ -402,6 +407,12 @@ class HotkeyListener:
 
     def stop(self) -> None:
         self._tap.desuscribir(self._handle)
+
+    def silenciar(self) -> None:
+        """Deja de avisar de nada, desde ya. Al cambiar de tecla, Dilo suscribe
+        el detector nuevo al tap antes de quitar el viejo (así el tap no se
+        apaga entre medias) y calla el viejo para que no avisen los dos."""
+        self._emit = lambda ev: None
 
     # --- eventos del tap (hilo del tap) ---------------------------------------
 

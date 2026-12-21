@@ -29,6 +29,7 @@ TESTS = [
     ("test_cjk.py", "muletillas en chino fuera del texto", False),
     ("test_diccionario_ui.py", "guardar desde la ventana no borra notas ni abreviaturas", False),
     ("test_centro_control.py", "fallidos en disco, historial, corrección y cuenta", False),
+    ("test_ajustes_en_caliente.py", "la ventana cambia ajustes sin reiniciar Dilo", False),
     ("test_gate.py", "filtro de pulido innecesario", False),
     ("test_literales.py", "abreviaturas locales sin red", False),
     ("test_fechas.py", "fechas en palabras a cifras", False),

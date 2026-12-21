@@ -79,8 +79,23 @@ class Overlay:
         self._ready.wait(timeout=3.0)
 
     def stop(self) -> None:
-        if self.enabled:
+        # Si llegó a crearse, aunque después lo apagaran desde la ventana.
+        if self._ready.is_set():
             AppHelper.callAfter(self._destruir)
+
+    def activar(self, si: bool) -> None:
+        """Encenderlo o apagarlo con Dilo en marcha (desde la ventana).
+
+        Apagado, el panel se queda creado pero oculto. Si nunca se encendió,
+        se crea aquí, en el hilo principal, como al arrancar.
+        """
+        self.enabled = si
+        if not self._ready.is_set():
+            if si:
+                self.start()
+            return
+        # Ya existía: que el siguiente cuadro lo muestre u oculte según toque.
+        AppHelper.callAfter(self._despertar)
 
     def set_state(self, state: str, hold_s: float = 0.0) -> None:
         """`hold_s` > 0 vuelve solo a oculto tras ese tiempo (para done/error)."""
@@ -155,7 +170,8 @@ class Overlay:
                 self._state = "idle"
                 self._hide_at = 0.0
 
-            if not self._visible:
+            # `enabled` en False: lo apagaron desde la ventana.
+            if not (self._visible and self.enabled):
                 if self._mostrado:
                     self._panel.orderOut_(None)
                     self._mostrado = False

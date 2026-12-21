@@ -296,6 +296,20 @@ class AudioCapture:
 
     stop = close
 
+    def cambiar_candidatos(self, candidatos: list[int]) -> None:
+        """Otro micrófono, con Dilo en marcha (desde la ventana).
+
+        Cierra el stream que hubiera abierto, así el siguiente `ensure_open()`
+        ya abre el nuevo; en `always_on` se abre en el acto. Dilo solo lo llama
+        sin dictado en curso: cerrar aquí a mitad de una grabación la cortaría.
+        """
+        with self._io_lock:
+            self.candidates = list(candidatos)
+            self.device = self.candidates[0] if self.candidates else None
+            self.close()
+        if self.mode == "always_on":
+            self.ensure_open()
+
     # --- callback -----------------------------------------------------------
 
     def _callback(self, indata, frames, time_info, status) -> None:
