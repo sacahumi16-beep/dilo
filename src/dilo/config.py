@@ -187,6 +187,12 @@ class VadConfig:
     tail_ms: int = 300
     # Corte de seguridad si alguien lee en voz alta y no calla nunca.
     max_segment_s: float = 25.0
+    # Cortes por tiempo seguidos que se toleran antes de dar el sonido por
+    # música o video. Nadie dicta 50 s sin una pausa de 0,9 s; una canción,
+    # sí. Al llegar al tope se apaga manos libres sin pegar nada (el audio va
+    # a Fallidos). Mientras tanto, un corte por tiempo se retiene hasta ver
+    # en qué acaba. 0 lo desactiva y vuelve a pegar cada corte al momento.
+    max_forzados_seguidos: int = 2
 
 
 @dataclass

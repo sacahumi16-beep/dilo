@@ -153,6 +153,58 @@ class EnergyVAD:
         return None
 
 
+@dataclass
+class FinSesion:
+    """Marca en la cola de segmentos: manos libres se apagó.
+
+    Sin ella, un corte por tiempo retenido se quedaría esperando a la sesión
+    siguiente y acabaría pegado en otra ventana, minutos después.
+    """
+    vaciar: bool
+
+
+class FiltroSinPausas:
+    """Decide si lo que oye manos libres es alguien dictando o música.
+
+    Señal: las pausas. Dictando, en 25 s siempre hay al menos una pausa de
+    0,9 s (respirar, pensar); una canción o un video casi nunca la tienen. El
+    20/12/2026 una canción produjo 40 cortes por tiempo seguidos y Dilo pegó
+    la letra entera en Claude, además de aprender de ella una ficha de estilo.
+
+    Por eso un corte por tiempo no se pega al momento: se RETIENE hasta ver en
+    qué acaba. Si lo sigue una pausa natural, era voz y sale todo en orden.
+    Si se acumulan `maximo` cortes seguidos, es sonido continuo y no se pega
+    nada. Cuesta un retraso de hasta `max_segment_s` en el caso raro de
+    dictar 25 s sin respirar, a cambio de no pegar nunca una canción.
+
+    Sin hilos ni red: devuelve qué hacer y quien la usa lo hace.
+    """
+
+    def __init__(self, maximo: int = 2) -> None:
+        self.maximo = maximo
+        self.retenidos: list[Segmento] = []
+
+    def recibir(self, seg: Segmento) -> tuple[str, list[Segmento]]:
+        """Devuelve ("pegar", segmentos en orden), ("retener", []) o
+        ("continuo", todo lo retenido incluido este)."""
+        if self.maximo <= 0:
+            return "pegar", [seg]
+        if seg.forzado:
+            self.retenidos.append(seg)
+            if len(self.retenidos) >= self.maximo:
+                lote, self.retenidos = self.retenidos, []
+                return "continuo", lote
+            return "retener", []
+        lote, self.retenidos = self.retenidos + [seg], []
+        return "pegar", lote
+
+    def fin_sesion(self, vaciar: bool) -> list[Segmento]:
+        """Lo retenido que hay que pegar al apagar manos libres: todo si se
+        vacía (apagado normal), nada si el usuario canceló con Esc."""
+        lote, self.retenidos = self.retenidos, []
+        return lote if vaciar else []
+
+
 class Segmenter:
     """Corta el audio en frases y las entrega en orden.
 

@@ -11,7 +11,8 @@ import time
 
 import numpy as np
 
-from dilo.audio.vad import EnergyVAD, Segmenter, zcr_por_segundo
+from dilo.audio.vad import (EnergyVAD, FiltroSinPausas, FinSesion, Segmenter,
+                            Segmento, zcr_por_segundo)
 
 SR = 48000
 failures = []
@@ -113,6 +114,71 @@ def correr(vad, señal):
         if e:
             eventos.append((e, i * vad.frame / SR))
     return eventos
+
+
+def _seg(i, forzado):
+    return Segmento(indice=i, muestras=np.full(SR // 3, i, dtype=np.int16),
+                    segundos=25.0 if forzado else 3.0, forzado=forzado,
+                    motivo="forzado" if forzado else "silencio")
+
+
+def probar_sonido_continuo():
+    """Música en manos libres: el 20/12/2026 Dilo pegó en Claude la letra de
+    una canción entera, 40 cortes por tiempo seguidos."""
+    print("\n  Sonido sin pausas (música) en manos libres")
+    F, P = True, False
+
+    f = FiltroSinPausas(2)
+    a, lote = f.recibir(_seg(1, P))
+    check("una frase con pausa se pega al momento",
+          a == "pegar" and [s.indice for s in lote] == [1], a)
+    a1, _ = f.recibir(_seg(2, F))
+    a2, lote = f.recibir(_seg(3, P))
+    check("un corte por tiempo espera y sale junto a la pausa que lo sigue",
+          a1 == "retener" and a2 == "pegar" and [s.indice for s in lote] == [2, 3],
+          f"{a1}, {a2}, {[s.indice for s in lote]}")
+    f.recibir(_seg(4, F))
+    a, lote = f.recibir(_seg(5, F))
+    check("dos cortes por tiempo seguidos son sonido continuo: no se pega nada",
+          a == "continuo" and [s.indice for s in lote] == [4, 5], a)
+    check("tras detectarlo no queda nada retenido", f.retenidos == [])
+
+    f = FiltroSinPausas(2)
+    f.recibir(_seg(1, F))
+    check("al apagar manos libres normal, lo retenido se pega",
+          [s.indice for s in f.fin_sesion(True)] == [1])
+    f.recibir(_seg(2, F))
+    check("al cancelar con Esc, lo retenido se tira", f.fin_sesion(False) == [])
+
+    f = FiltroSinPausas(0)
+    check("con max_forzados_seguidos = 0 se pega cada corte al momento",
+          f.recibir(_seg(1, F))[0] == "pegar" and f.recibir(_seg(2, F))[0] == "pegar")
+
+    # El worker de verdad, con la canción del log: 1 dictado real y luego
+    # cortes por tiempo sin parar hasta que se apaga manos libres.
+    from types import SimpleNamespace
+    from dilo.__main__ import Dilo
+    from dilo.config import Config
+    import queue as _q
+
+    pegados, continuos = [], []
+    falso = SimpleNamespace(
+        cfg=Config(), _segments=_q.Queue(), _ctx=None,
+        _transcribir_e_inyectar=lambda m, ctx, continua=False: pegados.append(int(m[0])),
+        _sonido_continuo=lambda lote: continuos.append([s.indice for s in lote]),
+    )
+    for item in ([_seg(1, P)] + [_seg(i, F) for i in range(2, 8)]
+                 + [FinSesion(vaciar=False),
+                    _seg(10, F), _seg(11, P), FinSesion(vaciar=True),
+                    _seg(20, F), FinSesion(vaciar=True), None]):
+        falso._segments.put(item)
+    Dilo._worker_segmentos(falso)
+    check("worker: el dictado real se pega y la canción no",
+          pegados[:1] == [1] and not any(2 <= p < 10 for p in pegados), str(pegados))
+    check("worker: avisa una sola vez por sesión", continuos == [[2, 3]],
+          str(continuos))
+    check("worker: la sesión siguiente vuelve a pegar con normalidad",
+          pegados[1:] == [10, 11, 20], str(pegados))
 
 
 def main():
@@ -269,6 +335,8 @@ def main():
           f"{len(forzados)} forzados de {len(recibidos)}")
     check("el último NO va marcado como forzado (ahí sí terminó)",
           recibidos and not recibidos[-1].forzado)
+
+    probar_sonido_continuo()
 
     print()
     if failures:

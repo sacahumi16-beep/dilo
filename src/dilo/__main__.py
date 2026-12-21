@@ -22,7 +22,7 @@ from .audio.capture import (
     resolve_candidates,
 )
 from .audio.encode import has_speech, limpiar_cjk, looks_hallucinated
-from .audio.vad import Segmenter
+from .audio.vad import FiltroSinPausas, FinSesion, Segmenter
 from . import cuenta, log, media
 from .config import Config, diferencias, empaquetado, load_config, project_root
 from .context import window
@@ -1066,6 +1066,10 @@ class Dilo:
                 self._parar_manos_libres()
             else:
                 self._arrancar_manos_libres()
+        elif ev.kind is Event.SONIDO_CONTINUO:
+            if self._handsfree:
+                self._parar_manos_libres(vaciar=False)
+                beep("abort", self.cfg.ui.beep)
         elif ev.kind is Event.ABORT:
             log.write("cancelado: Esc")
             if self._handsfree:
@@ -1129,6 +1133,9 @@ class Dilo:
             # vaciar=True emite lo que quedara grabado. Descartarlo por un
             # error ajeno sería perder texto que el usuario ya dijo.
             seg.stop(vaciar=vaciar)
+            # Después de stop: el último segmento ya está en la cola, y la
+            # marca va detrás. El worker suelta o tira lo que retenía.
+            self._segments.put(FinSesion(vaciar=vaciar))
         self.listener.recording = False
         self.capture.release()
         self.media.resume()
@@ -1140,18 +1147,71 @@ class Dilo:
     def _worker_segmentos(self) -> None:
         """Un solo hilo, en serie: así el orden de inyección queda garantizado
         por construcción y no por un buffer de reordenamiento."""
+        filtro = FiltroSinPausas(self.cfg.vad.max_forzados_seguidos)
+        # Tras detectar sonido continuo, lo que aún llegue de esa sesión se
+        # tira: manos libres ya se está apagando.
+        descartando = False
         while True:
-            seg = self._segments.get()
-            if seg is None:
+            item = self._segments.get()
+            if item is None:
                 return
-            try:
-                self._transcribir_e_inyectar(
-                    seg.muestras, self._ctx, continua=seg.forzado
-                )
-            except Exception as exc:
-                import traceback
-                log.write(f"segmento {seg.indice} falló: {traceback.format_exc()}")
-                print(f"  ✕ error en un segmento: {type(exc).__name__}: {exc}")
+            if isinstance(item, FinSesion):
+                lote = [] if descartando else filtro.fin_sesion(item.vaciar)
+                descartando = False
+                filtro.retenidos.clear()
+            elif descartando:
+                log.write(f"vad: segmento {item.indice} tirado (sonido continuo)")
+                continue
+            else:
+                accion, lote = filtro.recibir(item)
+                if accion == "retener":
+                    log.write(f"vad: segmento {item.indice} retenido hasta "
+                              f"ver si llega una pausa")
+                    continue
+                if accion == "continuo":
+                    descartando = True
+                    self._sonido_continuo(lote)
+                    continue
+            for seg in lote:
+                try:
+                    self._transcribir_e_inyectar(
+                        seg.muestras, self._ctx, continua=seg.forzado
+                    )
+                except Exception as exc:
+                    import traceback
+                    log.write(f"segmento {seg.indice} falló: {traceback.format_exc()}")
+                    print(f"  ✕ error en un segmento: {type(exc).__name__}: {exc}")
+
+    def _sonido_continuo(self, lote) -> None:
+        """Manos libres lleva demasiado sin una pausa: música o video.
+
+        No se pega nada. El audio va a Fallidos por si de verdad era alguien
+        leyendo en voz alta (se recupera desde la bandeja o Ajustes), y se
+        apaga manos libres desde el hilo de eventos, que es quien lo manda.
+        """
+        import numpy as np
+        segundos = sum(s.segundos for s in lote)
+        log.write(f"manos libres: {segundos:.0f} s de sonido sin pausas "
+                  f"({len(lote)} cortes seguidos), parece música; no pego nada")
+        if self.cfg.ui.verbose:
+            print(f"  ✕ {segundos:.0f} s sin una pausa: parece música o un video. "
+                  f"Apago manos libres sin pegar nada.")
+        try:
+            ident = fallidos.guardar(
+                np.concatenate([s.muestras for s in lote]),
+                self.cfg.audio.sample_rate,
+                app=self._ctx.process, titulo=self._ctx.title,
+                error=fallidos.SONIDO_CONTINUO)
+            log.write(f"fallidos: guardado {ident} (sonido continuo)")
+        except Exception as exc:
+            log.write(f"fallidos: NO se pudo guardar el audio: {exc}")
+        self.events.put(HotkeyEvent(Event.SONIDO_CONTINUO))
+        if self.tray is not None:
+            self.tray.notificar(
+                "Apagué el manos libres",
+                f"Llevaba {segundos:.0f} s oyendo sonido sin pausas, como "
+                f"música o un video, y no pegué nada. Si eras tú, está en "
+                f"Ajustes → Fallidos.", aviso=True)
 
     def _begin(self) -> None:
         # Lo primero de todo: cuanto antes calle la música, menos entra al

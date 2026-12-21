@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-> Última sesión: 2026-12-20 (versión para Mac, rama `mac`). Antes: 2026-12-04 (centro de control). **Proyecto completo en Windows; en Mac, construido y pendiente de la prueba en vivo.** Ver [macOS](#macos).
+> Última sesión: 2026-12-20 (versión para Mac, rama `mac`). Antes: 2026-12-04 (centro de control). **Proyecto completo en Windows; en Mac, funcionando y probado en vivo, con huecos.** Ver [macOS](#macos).
 
 ## Qué hace
 
@@ -60,6 +60,7 @@ Para no volver a discutirlas.
 | Pegar de nuevo con **Alt+Shift+V** | `RegisterHotKey` en su propio hilo, aparte del hook del dictado. Espera a que sueltes Alt y Shift antes de pegar: si no, la app recibiría Ctrl+Alt+Shift+V |
 | Aviso de **saldo bajo** en la bandeja | Quedarse sin saldo causó 12 fallos del 2/12 y solo se notaba al fallar. Se revisa cada 30 min y avisa por debajo de US$3 |
 | Los ajustes de la ventana se aplican **sin reiniciar** | La ventana decía «Dilo los aplica solo» y no era verdad: `config.toml` se leía una sola vez, al arrancar. Ahora el vigilante del diccionario también mira `config.toml` cada 2 s (`_vigilar_archivos`, `_aplicar_ajustes`). Pausa, modo comando, orbe y música cambian en el acto; la tecla y el micrófono, solo sin dictado en curso y desde el bucle de eventos, para no cruzarse con una grabación. Si algo no sirve, sigue lo anterior y avisa en la bandeja. El resto de `config.toml` se aplica al reiniciar y queda en el registro |
+| Manos libres **no pega sonido sin pausas** | El 20/12/2026 una canción sonó con manos libres encendido: 40 cortes por tiempo seguidos, la letra entera pegada en Claude y una ficha de estilo aprendida de ella. Nadie dicta 50 s sin una pausa de 0,9 s; una canción, sí. Un corte por tiempo se **retiene** hasta ver en qué acaba: si llega una pausa natural, sale todo en orden; si se juntan `vad.max_forzados_seguidos` (2) seguidos, no se pega nada, se apaga manos libres, se avisa y el audio queda en Fallidos por si era alguien leyendo (`FiltroSinPausas` en `audio/vad.py`). Coste: hasta 25 s de retraso si dictas 25 s sin respirar. Detectar música por el sonido se descartó: no hay audio real para calibrarlo y un umbral mal puesto se comería dictados |
 
 ### Invariantes que no se pueden romper
 
@@ -67,6 +68,7 @@ Para no volver a discutirlas.
 2. **Nunca traducir.** El usuario mezcla español e inglés en la misma frase.
 3. **Nada bloquea** el bucle de eventos ni el callback del hook (~300 ms antes de que Windows lo desinstale; en Mac, macOS apaga el event tap si su callback tarda, y Dilo lo reactiva).
 4. `lead_ms + tail_ms < silence_ms`, o los segmentos se solapan y se duplican palabras. Se valida al construir.
+5. **Un corte retenido nunca cambia de sesión.** Al apagar manos libres va una marca `FinSesion` a la cola: lo retenido se pega (apagado normal) o se tira (Esc). Sin ella, acabaría pegado minutos después en otra ventana.
 
 ---
 
@@ -117,14 +119,25 @@ Esc mientras graba     → cancelar
 ### Estado
 
 Verificado en el Mac: las pruebas sin micrófono ni teclas (`test_teclado_mac`
-con 30 casos del atajo, `test_ui` con la ventana en WebKit, `test_centro_control`,
-`test_vad` y las de texto), la barra de menú, el orbe en Retina y el bucle de
-AppKit, y Dilo.app arrancando el Python del repo.
+con 30 casos del atajo, `test_avisos_mac`, `test_medios_mac`,
+`test_ajustes_en_caliente`, `test_ui` con la ventana en WebKit,
+`test_centro_control`, `test_vad` y las de texto), las que usan la llave
+(`test_asr_fallback`, `test_formatter`, `test_dictionary`, `test_commands`), la
+barra de menú, el orbe en Retina, el bucle de AppKit y Dilo.app arrancando el
+Python del repo.
 
-**Falta la prueba en vivo**, que hace el usuario: dar los permisos, pegar la
-llave, dictar en varias apps y leer `dilo.log`. Las pruebas que necesitan la
-llave (`test_asr_fallback`, `test_formatter`, `test_dictionary`,
-`test_commands`) tampoco se han corrido aquí.
+**Prueba en vivo del 2026-12-20**, con Dilo.app: los permisos, la llave, el
+dictado con Option derecha, el manos libres, Esc y la pausa de Spotify
+funcionan. Destapó dos fallos, ya arreglados: el aviso «Dilo quiere controlar
+Spotify» se quedaba como app activa, y Spotify se quedaba en pausa tras un
+dictado cancelado al instante (⌥2). El usuario dio la prueba por buena sin
+probar en vivo ⌥⇧V, ⌥2 después del arreglo, los ajustes en caliente ni el
+dictado en otras apps.
+
+**Sin probar en Windows:** los ajustes en caliente (rama
+`claude/sweet-matsumoto-6e6d81`, ya unida a `mac`) tocan también `hotkeys.py`,
+`media.py`, `output/overlay.py` y `audio/capture.py`. Compilan, pero nadie los
+ha corrido en un Windows: hay que probarlos allí antes de unir `mac` a master.
 
 ### Trampas de Mac
 
@@ -137,6 +150,9 @@ llave (`test_asr_fallback`, `test_formatter`, `test_dictionary`,
   `construir.sh` no reconstruye si no cambió el lanzador.
 - **`config.example.toml` trae `ptt = "rctrl"`**, que un MacBook no tiene. Sin
   `config.toml` propio, en Mac manda `ralt`; la ventana lo escribe al guardar.
+- **`test_ui` escribe el `config.toml` de verdad** (apaga y enciende el orbe, y
+  luego lo deja como estaba). Con Dilo corriendo, Dilo aplica esos cambios en
+  caliente: mejor correrla con Dilo cerrado.
 
 ---
 

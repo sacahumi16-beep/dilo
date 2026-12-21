@@ -168,6 +168,12 @@ tail_ms = 300
 # Corte de seguridad si alguien lee en voz alta y no calla nunca. El segmento
 # sale marcado como "la frase continúa" para que el pulido no lo cierre.
 max_segment_s = 25.0
+# Cortes por tiempo seguidos antes de dar el sonido por música o un video.
+# Nadie dicta 50 s sin una pausa; una canción, sí. Al llegar al tope se apaga
+# manos libres sin pegar nada y el audio queda en Ajustes → Fallidos. Mientras
+# tanto, un corte por tiempo espera a ver si llega una pausa antes de pegarse.
+# 0 lo desactiva.
+max_forzados_seguidos = 2
 
 [store]
 # Historial de dictados, diccionario y aprendizaje en dilo.db (SQLite).

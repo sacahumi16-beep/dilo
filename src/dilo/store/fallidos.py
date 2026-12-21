@@ -54,9 +54,16 @@ def _escribir_atomico(ruta: Path, datos: bytes) -> None:
     os.replace(tmp, ruta)
 
 
+# Manos libres oyó demasiado sin una pausa (música, video) y no lo pegó. No
+# falló nada: se guarda por si de verdad era alguien leyendo en voz alta.
+SONIDO_CONTINUO = "sonido continuo sin pausas"
+
+
 def motivo_legible(error: str) -> str:
     """El error técnico, contado como lo entendería una persona."""
     e = error or ""
+    if e == SONIDO_CONTINUO:
+        return "Sonaba algo sin pausas (¿música o un video?) y no lo pegué"
     if "402" in e:
         return "Sin saldo suficiente en OpenRouter (402)"
     if "401" in e or "403" in e:

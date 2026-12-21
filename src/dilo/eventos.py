@@ -21,6 +21,9 @@ class Event(Enum):
     # español). Se descarta en silencio, sin transcribir ni pitar. Solo lo
     # emite macOS; en Windows el Ctrl derecho no tiene ese doble uso.
     PTT_CANCEL = auto()
+    # Manos libres lleva demasiado sonido sin pausas (música, un video): lo
+    # emite Dilo mismo, no el teclado, y apaga manos libres sin pegar nada.
+    SONIDO_CONTINUO = auto()
 
 
 @dataclass
