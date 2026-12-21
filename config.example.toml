@@ -14,6 +14,16 @@ fallback_model = "openai/gpt-transcribe"
 # caer al respaldo, 8.829 ms — porque se esperaba el plazo ENTERO del principal
 # antes de empezar el segundo. 0 desactiva el adelanto.
 hedge_s = 4.0
+# Proveedores de qwen en orden de preferencia; si el primero falla, OpenRouter
+# pasa a los demás. Vacío = reparto automático. Medido el 21/12/2026 (12
+# llamadas con un clip de 3 s): PrimeIntellect p50 985 ms y nunca más de 1,3 s;
+# DeepInfra p50 3,9 s y 3 de 12 colgados hasta los 20 s.
+stt_proveedores = ["PrimeIntellect"]
+# Dictados de hasta reintento_hasta_s segundos: si qwen no contesta en
+# reintento_s, se le pide otra vez el mismo audio y gana el primero. Mismo
+# modelo, así que no hay riesgo de que se vaya al portugués. 0 lo apaga.
+reintento_s = 1.8
+reintento_hasta_s = 8.0
 # Vacío = detección automática de idioma. Déjalo vacío para que el spanglish
 # funcione bien; forzar "es" degrada las frases con términos en inglés.
 language = ""

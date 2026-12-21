@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import json
 import time
 
 import queue
@@ -47,6 +48,9 @@ class OpenRouterSTT:
         codec: str = "flac",
         fallback_model: str = "",
         hedge_s: float = 4.0,
+        proveedores: list[str] | tuple[str, ...] = (),
+        reintento_s: float = 0.0,
+        reintento_hasta_s: float = 8.0,
     ) -> None:
         if not api_key:
             raise ValueError(
@@ -57,6 +61,11 @@ class OpenRouterSTT:
         # A los cuantos segundos sin respuesta se lanza el respaldo en
         # paralelo. 0 lo desactiva y se vuelve al comportamiento de antes.
         self.hedge_s = hedge_s
+        # Proveedores del principal en orden (config.stt_proveedores) y el
+        # reintento rápido de los dictados cortos (config.reintento_s).
+        self.proveedores = [p for p in proveedores if p]
+        self.reintento_s = reintento_s
+        self.reintento_hasta_s = reintento_hasta_s
         self.language = language
         self.upload_mode = upload_mode
         self.codec = codec
@@ -156,17 +165,28 @@ class OpenRouterSTT:
         return min(12.0, max(5.0, 4.0 + 0.2 * audio_s))
 
     def _con_respaldo_adelantado(self, audio: bytes, ext: str, mime: str,
-                                 plazo_s: float | None):
-        """Llama al principal y, si tarda, lanza el respaldo en paralelo.
+                                 plazo_s: float | None,
+                                 audio_s: float | None = None):
+        """Llama al principal y, si tarda, lanza más intentos en paralelo.
 
-        Devuelve (datos, modelo) del primero que conteste bien. Si el principal
-        falla con un 4xx se propaga tal cual: una clave mala o un modelo mal
-        escrito son errores de configuración, y taparlos con el respaldo es
-        pagar de más sin enterarse.
+        Hay dos escalones, y gana el primero que conteste bien:
+
+        1. Reintento rápido (solo dictados de hasta `reintento_hasta_s`): a
+           los `reintento_s` sin respuesta se pide el MISMO audio al MISMO
+           modelo por otra conexión. Un clip corto tarda ~1 s; si a los 1,8 s
+           no contestó, esa petición casi seguro se quedó colgada en un
+           proveedor, y la nueva sale por otro camino. Como es el mismo
+           modelo no hay ruleta de calidad.
+        2. Respaldo (`hedge_s`): el otro modelo, que escribe peor español
+           pero no comparte proveedor con el principal.
+
+        Devuelve (datos, modelo). Si el principal falla con un 4xx se propaga
+        tal cual: una clave mala o un modelo mal escrito son errores de
+        configuración, y taparlos con el respaldo es pagar de más sin
+        enterarse.
 
         No se cancela al perdedor: httpx no cancela una petición en vuelo, así
-        que termina sola y su respuesta se tira. Cuesta una transcripción de
-        más en el ~4 % de los dictados, que son céntimos, y ahorra segundos.
+        que termina sola y su respuesta se tira. Son céntimos y ahorra segundos.
 
         Los hilos son DEMONIO y se crean a mano en vez de con un
         ThreadPoolExecutor. No es un capricho: los hilos de un executor no son
@@ -174,7 +194,15 @@ class OpenRouterSTT:
         que una petición colgada impediría cerrar Dilo desde la bandeja hasta
         que el servidor contestara. La prueba lo cazó.
         """
-        if not self.fallback_model or not self.hedge_s:
+        # (a los cuántos segundos, modelo, por qué) de cada intento extra.
+        escalones: list[tuple[float, str, str]] = []
+        if (self.reintento_s and audio_s is not None
+                and audio_s <= self.reintento_hasta_s
+                and (not self.hedge_s or self.reintento_s < self.hedge_s)):
+            escalones.append((self.reintento_s, self.model, "reintento"))
+        if self.fallback_model and self.hedge_s:
+            escalones.append((self.hedge_s, self.fallback_model, "respaldo"))
+        if not escalones:
             return self._call(self.model, audio, ext, mime, plazo_s)
 
         resultados: queue.Queue = queue.Queue()
@@ -189,24 +217,30 @@ class OpenRouterSTT:
             threading.Thread(target=correr, daemon=True,
                              name=f"dilo-asr-{modelo}").start()
 
+        def siguiente(motivo_log: str) -> None:
+            nonlocal pendientes
+            _, modelo, tipo = escalones.pop(0)
+            if tipo == "reintento":
+                log.write(f"ASR: {self.model} {motivo_log}, se lo pido otra vez")
+            else:
+                log.write(f"ASR: {self.model} {motivo_log}, lanzo "
+                          f"{self.fallback_model} en paralelo")
+            lanzar(modelo)
+            pendientes += 1
+
+        t0 = time.perf_counter()
         lanzar(self.model)
-        pendientes, respaldo_lanzado, primer_error = 1, False, None
-        limite = time.perf_counter() + self.hedge_s
+        pendientes, primer_error = 1, None
 
         while pendientes:
-            # Mientras solo corra el principal se espera hasta el umbral; con
-            # los dos en vuelo ya no hay nada que adelantar y se espera al que
-            # sea (cada llamada trae su propio plazo, así que no es infinito).
-            espera = (None if respaldo_lanzado
-                      else max(0.0, limite - time.perf_counter()))
+            # Hasta el próximo escalón; sin escalones, al que sea (cada
+            # llamada trae su propio plazo, así que no es infinito).
+            espera = (max(0.0, t0 + escalones[0][0] - time.perf_counter())
+                      if escalones else None)
             try:
                 modelo, datos, exc = resultados.get(timeout=espera)
             except queue.Empty:
-                log.write(f"ASR: {self.model} lleva {self.hedge_s:.1f} s sin "
-                          f"contestar, lanzo {self.fallback_model} en paralelo")
-                lanzar(self.fallback_model)
-                pendientes += 1
-                respaldo_lanzado = True
+                siguiente(f"lleva {escalones[0][0]:.1f} s sin contestar")
                 continue
 
             pendientes -= 1
@@ -217,12 +251,9 @@ class OpenRouterSTT:
             log.write(f"ASR: {modelo} falló ({type(exc).__name__}: "
                       f"{str(exc)[:80]})")
             primer_error = primer_error or exc
-            # El principal se cayó antes de llegar al umbral: no tiene sentido
-            # seguir esperándolo, el respaldo entra ya.
-            if not respaldo_lanzado:
-                lanzar(self.fallback_model)
-                pendientes += 1
-                respaldo_lanzado = True
+            # Se cayó antes del próximo escalón: no tiene sentido esperarlo.
+            if escalones:
+                siguiente("falló")
 
         raise primer_error or RuntimeError("ningún modelo contestó")
 
@@ -231,12 +262,14 @@ class OpenRouterSTT:
         audio, ext, mime = encode(samples, sample_rate, self.codec)
         encode_ms = (time.perf_counter() - t0) * 1000
         segundos = len(samples) / sample_rate if sample_rate else 0.0
-        r = self.transcribe_bytes(audio, ext, mime, plazo_s=self.plazo(segundos))
+        r = self.transcribe_bytes(audio, ext, mime, plazo_s=self.plazo(segundos),
+                                  audio_s=segundos)
         r.encode_ms = encode_ms
         return r
 
     def transcribe_bytes(self, audio: bytes, ext: str, mime: str,
-                         plazo_s: float | None = None) -> Transcript:
+                         plazo_s: float | None = None,
+                         audio_s: float | None = None) -> Transcript:
         """Transcribe audio ya codificado.
 
         Separado de `transcribe` para poder pasar directo lo que graba un
@@ -258,7 +291,8 @@ class OpenRouterSTT:
         """
         t0 = time.perf_counter()
         try:
-            data, model = self._con_respaldo_adelantado(audio, ext, mime, plazo_s)
+            data, model = self._con_respaldo_adelantado(audio, ext, mime, plazo_s,
+                                                        audio_s)
         except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as exc:
             # En las pruebas reales `whisper-large-v3` dio ReadTimeout, así que
             # un proveedor lento no puede tumbar el dictado.
@@ -309,11 +343,22 @@ class OpenRouterSTT:
                 return data, model
         return self._post_json(audio, ext, model, plazo_s), model
 
+    def _proveedor(self, model: str) -> dict | None:
+        """Preferencia de proveedor, solo para el principal (el respaldo es de
+        otra casa). allow_fallbacks: si el preferido está caído, OpenRouter
+        pasa al siguiente en vez de fallar el dictado."""
+        if model != self.model or not self.proveedores:
+            return None
+        return {"order": list(self.proveedores), "allow_fallbacks": True}
+
     def _post_multipart(self, audio: bytes, ext: str, mime: str, model: str = "",
                         plazo_s: float | None = None) -> dict:
         fields = {"model": model or self.model}
         if self.language:
             fields["language"] = self.language
+        proveedor = self._proveedor(model or self.model)
+        if proveedor:
+            fields["provider"] = json.dumps(proveedor)
         with self._prestar() as cliente:
             resp = net.post(
                 cliente, "/audio/transcriptions",
@@ -335,6 +380,9 @@ class OpenRouterSTT:
         }
         if self.language:
             payload["language"] = self.language
+        proveedor = self._proveedor(model or self.model)
+        if proveedor:
+            payload["provider"] = proveedor
         with self._prestar() as cliente:
             resp = net.post(cliente, "/audio/transcriptions", json=payload,
                             plazo_s=plazo_s if plazo_s is not None else self.timeout_s)

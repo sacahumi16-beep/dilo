@@ -48,6 +48,9 @@ def recuperar(ident: str) -> dict:
         codec=cfg.audio.codec,
         fallback_model=cfg.openrouter.fallback_model,
         hedge_s=cfg.openrouter.hedge_s,
+        proveedores=cfg.openrouter.stt_proveedores,
+        reintento_s=cfg.openrouter.reintento_s,
+        reintento_hasta_s=cfg.openrouter.reintento_hasta_s,
     )
     t0 = time.perf_counter()
     try:

@@ -38,10 +38,16 @@ def _respuesta(status: int) -> httpx.Response:
 
 
 def falso(tiempos: dict, llamadas: list):
-    """Sustituye a _call. `tiempos` mapea modelo -> segundos o excepción."""
+    """Sustituye a _call. `tiempos` mapea modelo -> segundos o excepción, o
+    una lista de esos si el modelo se llama varias veces (el reintento)."""
+    cerrojo = threading.Lock()
+
     def _call(self, modelo, audio, ext, mime, plazo_s=None):
-        llamadas.append(modelo)
-        que = tiempos[modelo]
+        with cerrojo:
+            llamadas.append(modelo)
+            que = tiempos[modelo]
+            if isinstance(que, list):
+                que = que.pop(0)
         if isinstance(que, tuple):
             espera, exc = que
             time.sleep(espera)
@@ -51,18 +57,21 @@ def falso(tiempos: dict, llamadas: list):
     return _call
 
 
-def asr(hedge_s=4.0, fallback="respaldo"):
+def asr(hedge_s=4.0, fallback="respaldo", reintento_s=0.0, reintento_hasta_s=8.0):
     a = OpenRouterSTT.__new__(OpenRouterSTT)
     a.model, a.fallback_model, a.hedge_s = "principal", fallback, hedge_s
+    a.reintento_s, a.reintento_hasta_s = reintento_s, reintento_hasta_s
+    a.proveedores = []
     return a
 
 
-def correr(a, tiempos):
+def correr(a, tiempos, audio_s=3.0):
     llamadas = []
     OpenRouterSTT._call = falso(tiempos, llamadas)
     t0 = time.perf_counter()
     try:
-        r = a.transcribe_bytes(b"x", "flac", "audio/flac", plazo_s=10.0)
+        r = a.transcribe_bytes(b"x", "flac", "audio/flac", plazo_s=10.0,
+                               audio_s=audio_s)
         return r, time.perf_counter() - t0, llamadas, None
     except Exception as exc:
         return None, time.perf_counter() - t0, llamadas, exc
@@ -179,6 +188,57 @@ def main():
         r, dur, llamadas, _ = correr(
             asr(hedge_s=0), {"principal": 0.4, "respaldo": 0.05})
         check("hedge_s=0 desactiva el adelanto", llamadas == ["principal"], str(llamadas))
+
+        # 10. Reintento rápido: un dictado corto colgado se pide otra vez al
+        #     MISMO modelo y gana la copia, sin esperar al respaldo.
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=1.0, reintento_s=0.2),
+            {"principal": [3.0, 0.1], "respaldo": 0.05})
+        check("corto colgado: se reintenta el mismo modelo y gana él",
+              r is not None and r.model == "principal"
+              and llamadas == ["principal", "principal"], str(llamadas))
+        check("corto colgado: no espera al colgado ni al respaldo",
+              dur < 0.6, f"{dur:.2f}s")
+
+        # 11. Corto y rápido: el reintento ni se lanza (no cuesta nada).
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=1.0, reintento_s=0.2), {"principal": 0.05})
+        check("corto rápido: una sola llamada", llamadas == ["principal"], str(llamadas))
+
+        # 12. Largo: no hay reintento, solo el respaldo de siempre. Un audio
+        #     largo tarda más de 1,8 s sin estar colgado.
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=0.5, reintento_s=0.2), {"principal": 0.35}, audio_s=20.0)
+        check("largo: sin reintento aunque pase el umbral",
+              llamadas == ["principal"], str(llamadas))
+
+        # 13. Si se cuelgan el principal y su copia, el respaldo sigue ahí.
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=0.5, reintento_s=0.2),
+            {"principal": [3.0, 3.0], "respaldo": 0.1})
+        check("corto con las dos copias colgadas: entra el respaldo",
+              r is not None and r.model == "respaldo"
+              and sorted(llamadas) == ["principal", "principal", "respaldo"],
+              str(llamadas))
+        check("y llega a tiempo", dur < 1.0, f"{dur:.2f}s")
+
+        # 14. Un 5xx temprano en un corto: primero el mismo modelo otra vez
+        #     (mejor español), no el respaldo.
+        r, dur, llamadas, _ = correr(
+            asr(hedge_s=4.0, reintento_s=1.8),
+            {"principal": [(0.05, httpx.HTTPStatusError(
+                "503", request=httpx.Request("POST", "http://x"),
+                response=_respuesta(503))), 0.05], "respaldo": 0.05})
+        check("5xx en un corto: se reintenta el principal antes que el respaldo",
+              r is not None and r.model == "principal", str(llamadas))
+
+        # 15. La preferencia de proveedor va solo al principal.
+        a = asr(); a.proveedores = ["PrimeIntellect"]
+        check("proveedor preferido para el principal",
+              a._proveedor("principal") == {"order": ["PrimeIntellect"],
+                                            "allow_fallbacks": True})
+        check("el respaldo no lleva proveedor (es de otra casa)",
+              a._proveedor("respaldo") is None)
 
         # 9. No se quedan hilos sueltos que hagan que el programa no cierre.
         vivos = [t for t in threading.enumerate() if t.daemon is False

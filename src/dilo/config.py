@@ -85,6 +85,20 @@ class OpenRouterConfig:
     # de mas es una ruleta de calidad. Y se pierde poco esperando: el ahorro
     # gordo esta en no aguantar los 8-12 s del plazo completo.
     hedge_s: float = 4.0
+    # Proveedores del modelo principal, en orden de preferencia. Si el
+    # primero falla, OpenRouter pasa a los demás solo. Vacío = que elija él.
+    # Medido el 21/12/2026 con un clip de 3 s, 12 llamadas a cada uno:
+    # PrimeIntellect p50 985 ms, máximo 1.322, ningún fallo; DeepInfra p50
+    # 3.929 ms y 3 de 12 colgados hasta los 20 s. Con el reparto automático
+    # 4 de 12 pasaron de 1,8 s: eran los dictados cortos que se colgaban.
+    stt_proveedores: list[str] = field(default_factory=lambda: ["PrimeIntellect"])
+    # Dictados de hasta `reintento_hasta_s` segundos: si el principal no
+    # contesta en `reintento_s`, se le pide OTRA VEZ el mismo audio por otra
+    # conexión y gana el primero. Lo normal en un clip corto es ~1 s, así que
+    # a los 1,8 s es casi seguro que esa petición se quedó colgada. Mismo
+    # modelo: no hay ruleta de idioma como con el respaldo. 0 lo apaga.
+    reintento_s: float = 1.8
+    reintento_hasta_s: float = 8.0
     language: str = ""
     timeout_s: float = 30.0
     upload_mode: str = "multipart"
