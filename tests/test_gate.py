@@ -34,6 +34,7 @@ CASOS = [
     # Autocorreccion hablada
     ("mándalo el martes, no perdón, el miércoles.", True),
     ("que el sistema no configure, digo, no confunda.", True),
+    ("saber sobre cómo, o más bien sobre qué se va a construir.", True),
     # Puntuacion espanola
     ("Hola, cómo estás?", True),
     ("Qué barbaridad!", True),

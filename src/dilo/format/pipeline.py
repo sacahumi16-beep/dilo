@@ -124,8 +124,12 @@ one two three four five six seven eight nine ten eleven twelve twenty thirty
 # Marcas de autocorrección hablada. La regla 3 del prompt manda quedarse solo
 # con la versión final, así que ahí borrar contenido es legítimo: se perdona lo
 # dicho justo antes de la marca, que es lo que la persona se está retractando.
-_MARCAS = frozenset([("mejor", "dicho"), ("quiero", "decir"),
-                     ("queria", "decir"), ("o", "mejor"), ("no", "espera")])
+# Marcas de dos palabras, con cuántas palabras de antes se perdonan. «más
+# bien» perdona poco: también significa «más que nada» («es más bien caro»),
+# y ahí no se retracta nada. «sobre cómo, o más bien sobre qué» necesita dos.
+_MARCAS = {("mejor", "dicho"): 8, ("quiero", "decir"): 8,
+           ("queria", "decir"): 8, ("o", "mejor"): 8, ("no", "espera"): 8,
+           ("mas", "bien"): 3}
 # Marcas de una palabra, con cuántas palabras de antes se perdonan. «digo»
 # perdona menos: también es el verbo («digo que sí»), y ahí no se retracta
 # nada. «no configure, digo, no confunda» solo necesita dos.
@@ -405,7 +409,7 @@ class Formatter:
             if p in _MARCA_SUELTA:
                 tam, ventana = 1, _MARCA_SUELTA[p]
             elif i + 1 < len(pal_crudo) and (p, pal_crudo[i + 1]) in _MARCAS:
-                tam = 2
+                tam, ventana = 2, _MARCAS[(p, pal_crudo[i + 1])]
             if tam:
                 # La marca también desaparece, y con ella el «no» que suele
                 # precederla («el martes, no, perdón, el miércoles»).

@@ -43,6 +43,20 @@ CASES = [
         "no_debe": ["configure", "digo"],
     },
     {
+        "nombre": "autocorrección con «más bien» (caso real del usuario)",
+        "in": "pero sí necesitamos saber sobre cómo o más bien sobre qué se va a construir el tablero",
+        "app": "Claude",
+        "debe_contener": ["sobre qué"],
+        "no_debe": ["cómo", "más bien"],
+    },
+    {
+        "nombre": "«más bien» que no corrige nada se queda",
+        "in": "el plan premium es más bien caro para lo que ofrece",
+        "app": "Claude",
+        "debe_contener": ["más bien caro"],
+        "no_debe": [],
+    },
+    {
         "nombre": "spanglish: NO debe traducir",
         "in": "eh le hice deploy al endpoint pero el build falló hay que revisar "
               "el pipeline antes del standup",
